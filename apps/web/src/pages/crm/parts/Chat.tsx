@@ -1,0 +1,290 @@
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { ArrowUp, Check, File as FileIcon, PanelRight, Paperclip, Sparkles, UserRound, X } from 'lucide-react'
+import { useMe, useTeam } from '@/lib/auth'
+import { run, runJob, sb, unwrap, useQ } from '@/lib/data'
+import { toast } from '@/lib/toast'
+import type { AiMode, Conversation, Media, Message, Template } from '@/lib/types'
+import { cx, fullTime } from '@/lib/util'
+import { Avatar, Button, Menu, MenuItem, Spinner } from '@/ui'
+import { contactName } from './shared'
+
+const AI_LABEL: Record<AiMode, string> = { off: 'Off', suggest: 'Suggest', auto: 'Auto' }
+const IMAGE_TYPES = ['image', 'photo', 'sticker']
+
+export function Chat({ conversation: c, details, onToggleDetails }: { conversation: Conversation; details: boolean; onToggleDetails: () => void }) {
+  const messages = useQ<Message[]>(['messages', c.id], async () => {
+    const res = await sb.from('messages').select().eq('conversation_id', c.id).order('created_at', { ascending: false }).limit(200)
+    return { data: res.data ? [...res.data].reverse() : null, error: res.error }
+  })
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <Header conversation={c} details={details} onToggleDetails={onToggleDetails} />
+      {messages.isLoading ? <div className="flex-1"><Spinner /></div> : <Thread messages={messages.data ?? []} />}
+      <Composer conversation={c} />
+    </div>
+  )
+}
+
+function Header({ conversation: c, details, onToggleDetails }: { conversation: Conversation; details: boolean; onToggleDetails: () => void }) {
+  const { team, byId } = useTeam()
+  const update = (patch: Partial<Conversation>) => run(sb.from('conversations').update(patch).eq('id', c.id))
+  const botMode = c.bot?.ai_mode ?? 'off'
+  const closed = c.status === 'closed'
+
+  return (
+    <header className="flex h-[76px] shrink-0 items-center gap-2 border-b border-line pr-4 pl-6">
+      <span className="min-w-0 flex-1 truncate text-[16px] font-medium tracking-[-0.02em]">{contactName(c.contact)}</span>
+
+      <Menu trigger={<Button variant="ghost" icon={UserRound}>{byId(c.assignee_id)?.name.split(' ')[0] ?? 'Unassigned'}</Button>}>
+        {(close) => (
+          <>
+            <MenuItem active={!c.assignee_id} onClick={() => { update({ assignee_id: null }); close() }}>Unassigned</MenuItem>
+            {team.filter((p) => p.active && p.role !== 'creator').map((p) => (
+              <MenuItem key={p.id} active={p.id === c.assignee_id} onClick={() => { update({ assignee_id: p.id }); close() }}>
+                <Avatar name={p.name} size={22} />
+                {p.name}
+              </MenuItem>
+            ))}
+          </>
+        )}
+      </Menu>
+
+      <Menu trigger={<Button variant="ghost" icon={Sparkles}>{AI_LABEL[c.ai_mode ?? botMode]}</Button>}>
+        {(close) => (
+          <>
+            <MenuItem active={c.ai_mode === null} onClick={() => { update({ ai_mode: null }); close() }}>
+              Bot default <span className="text-muted">{AI_LABEL[botMode]}</span>
+            </MenuItem>
+            {(Object.keys(AI_LABEL) as AiMode[]).map((m) => (
+              <MenuItem key={m} active={c.ai_mode === m} onClick={() => { update({ ai_mode: m }); close() }}>{AI_LABEL[m]}</MenuItem>
+            ))}
+          </>
+        )}
+      </Menu>
+
+      <Button icon={closed ? undefined : Check} onClick={() => update({ status: closed ? 'open' : 'closed' })}>{closed ? 'Reopen' : 'Close'}</Button>
+      <Button variant="ghost" icon={PanelRight} aria-label="Details" aria-pressed={details} onClick={onToggleDetails} className={cx(details && '!text-fg')} />
+    </header>
+  )
+}
+
+function Thread({ messages }: { messages: Message[] }) {
+  const { byId } = useTeam()
+  const box = useRef<HTMLDivElement>(null)
+  const last = messages[messages.length - 1]?.id
+
+  useLayoutEffect(() => {
+    box.current?.scrollTo({ top: box.current.scrollHeight })
+  }, [last])
+
+  return (
+    <div ref={box} className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-6 py-5">
+      {messages.map((m, i) => {
+        const day = new Date(m.created_at).toDateString()
+        const newDay = i === 0 || new Date(messages[i - 1].created_at).toDateString() !== day
+        return (
+          <Fragment key={m.id}>
+            {newDay && (
+              <div className="py-3 text-center text-[12px] text-faint">
+                {new Date(m.created_at).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}
+              </div>
+            )}
+            {m.sender_type === 'system'
+              ? <div className="py-1 text-center text-[12.5px] text-muted">{m.text}</div>
+              : <Bubble message={m} author={byId(m.sender_id)?.name} />}
+          </Fragment>
+        )
+      })}
+    </div>
+  )
+}
+
+function Bubble({ message: m, author }: { message: Message; author?: string }) {
+  const out = m.direction === 'out'
+  const by = m.sender_type === 'ai' ? 'AI' : m.sender_type === 'bot' ? 'Bot' : null
+  const retry = () => run(sb.from('messages').update({ status: 'pending', error: null }).eq('id', m.id))
+
+  return (
+    <div className={cx('flex flex-col', out ? 'items-end' : 'items-start')}>
+      <div
+        title={[author, fullTime(m.created_at)].filter(Boolean).join(' · ')}
+        className={cx(
+          'max-w-[min(560px,78%)] rounded-[20px] px-4 py-2.5 leading-relaxed break-words whitespace-pre-wrap',
+          out ? 'rounded-br-md bg-ink/[0.13]' : 'rounded-bl-md bg-ink/[0.07]',
+          m.status === 'pending' && 'opacity-60',
+        )}
+      >
+        {m.media && <Attachment media={m.media} spaced={Boolean(m.text)} />}
+        {m.text}
+      </div>
+      {m.buttons?.flat().length ? (
+        <div className="mt-1 flex max-w-[78%] flex-wrap justify-end gap-1">
+          {m.buttons.flat().map((b, i) => <span key={i} className="rounded-full border border-line px-3 py-1 text-[12.5px] text-muted">{b.text}</span>)}
+        </div>
+      ) : null}
+      {m.status === 'failed' ? (
+        <div className="mt-1 flex items-center gap-1.5 px-1 text-[12px] text-bad">
+          {m.error || 'Not sent'}
+          <button onClick={retry} className="text-fg underline-offset-2 hover:underline">Retry</button>
+        </div>
+      ) : by && <div className="mt-0.5 px-1 text-[11.5px] text-faint">{by}</div>}
+    </div>
+  )
+}
+
+function Attachment({ media, spaced }: { media: Media; spaced: boolean }) {
+  const isImage = IMAGE_TYPES.includes(media.type)
+  const image = useQ<{ signedUrl: string }>(['storage', media.path], () => sb.storage.from('chat').createSignedUrl(media.path!, 3600), {
+    enabled: isImage && Boolean(media.path),
+    staleTime: 50 * 60_000,
+  })
+
+  async function open() {
+    try {
+      const { signedUrl } = await unwrap<{ signedUrl: string }>(sb.storage.from('chat').createSignedUrl(media.path!, 300))
+      window.open(signedUrl, '_blank', 'noopener')
+    } catch (e) {
+      toast((e as Error).message)
+    }
+  }
+
+  if (isImage && image.data) {
+    return <img src={image.data.signedUrl} alt={media.name ?? ''} onClick={open} className={cx('max-h-80 cursor-zoom-in rounded-xl', spaced && 'mb-2')} />
+  }
+  return (
+    <button onClick={open} disabled={!media.path} className={cx('flex items-center gap-2 rounded-xl bg-ink/[0.07] px-3 py-2 text-left text-[13px] enabled:hover:bg-ink/[0.12]', spaced && 'mb-2')}>
+      <FileIcon size={15} strokeWidth={1.6} className="shrink-0 text-muted" />
+      <span className="truncate">{media.name || media.type}</span>
+    </button>
+  )
+}
+
+function mediaType(file: File): string {
+  if (file.type.startsWith('image/')) return 'image'
+  if (file.type.startsWith('video/')) return 'video'
+  return 'document'
+}
+
+function Composer({ conversation: c }: { conversation: Conversation }) {
+  const me = useMe()
+  const [text, setText] = useState('')
+  const [pick, setPick] = useState(0)
+  const [uploading, setUploading] = useState(false)
+  const [suggesting, setSuggesting] = useState(false)
+  const area = useRef<HTMLTextAreaElement>(null)
+  const file = useRef<HTMLInputElement>(null)
+
+  const templates = useQ<Template[]>(['templates'], () => sb.from('templates').select().order('shortcut')).data
+  const slash = /^\/\S*$/.test(text) ? text.slice(1).toLowerCase() : null
+  const matches = useMemo(() => (slash === null ? [] : (templates ?? []).filter((t) => t.shortcut.toLowerCase().includes(slash))), [slash, templates])
+
+  useEffect(() => {
+    const el = area.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`
+  }, [text])
+
+  const fromTemplate = (t: Template) => t.body.replaceAll('{name}', c.contact?.name ?? '')
+
+  function fill(value: string) {
+    setText(value)
+    area.current?.focus()
+  }
+
+  async function send(media?: Media) {
+    const body = text.trim()
+    if (!body && !media) return
+    setText('')
+    const sent = await run<Message>(
+      sb.from('messages').insert({ conversation_id: c.id, direction: 'out', sender_type: 'agent', sender_id: me.id, text: body, media: media ?? null, status: 'pending' }).select().single(),
+    )
+    if (!sent) return setText(body)
+    if (!c.assignee_id) run(sb.from('conversations').update({ assignee_id: me.id }).eq('id', c.id))
+  }
+
+  async function attach(picked: File | undefined) {
+    if (!picked) return
+    setUploading(true)
+    const path = `${c.id}/${crypto.randomUUID()}-${picked.name.replace(/[^\w.-]+/g, '_')}`
+    const uploaded = await run(sb.storage.from('chat').upload(path, picked))
+    if (uploaded) await send({ type: mediaType(picked), path, name: picked.name })
+    setUploading(false)
+    if (file.current) file.current.value = ''
+  }
+
+  async function suggest() {
+    setSuggesting(true)
+    try {
+      await runJob('crm.suggest', { conversation_id: c.id })
+    } catch (e) {
+      toast((e as Error).message)
+    }
+    setSuggesting(false)
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (matches.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        return setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length)
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault()
+        return fill(fromTemplate(matches[Math.min(pick, matches.length - 1)]))
+      }
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      send()
+    }
+  }
+
+
+  return (
+    <div className="relative shrink-0 px-6 pb-5">
+      {matches.length > 0 && (
+        <div className="animate-rise absolute right-6 bottom-full left-6 mb-2 max-h-64 overflow-y-auto rounded-2xl border border-line-strong bg-overlay p-1.5 shadow-2xl">
+          {matches.map((t, i) => (
+            <button
+              key={t.id}
+              onMouseEnter={() => setPick(i)}
+              onClick={() => fill(fromTemplate(t))}
+              className={cx('flex h-10 w-full items-center gap-3 rounded-xl px-3 text-left', i === Math.min(pick, matches.length - 1) && 'bg-ink/[0.07]')}
+            >
+              <span className="shrink-0 font-medium">/{t.shortcut}</span>
+              <span className="truncate text-muted">{t.body}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {c.ai_draft && (
+        <div className="mb-2 flex items-start gap-3 rounded-2xl border border-line bg-ink/[0.03] py-3 pr-2.5 pl-4">
+          <Sparkles size={15} strokeWidth={1.6} className="mt-1 shrink-0 text-muted" />
+          <div className="min-w-0 flex-1 leading-relaxed whitespace-pre-wrap">{c.ai_draft}</div>
+          <Button size="sm" onClick={() => fill(c.ai_draft!)}>Use</Button>
+          <Button size="sm" variant="ghost" icon={X} aria-label="Dismiss" onClick={() => run(sb.from('conversations').update({ ai_draft: null }).eq('id', c.id))} />
+        </div>
+      )}
+
+      <div className="flex items-end gap-1 rounded-[22px] border border-line bg-ink/[0.03] p-1.5 transition-colors focus-within:border-line-strong">
+        <input ref={file} type="file" hidden onChange={(e) => attach(e.target.files?.[0])} />
+        <Button variant="ghost" icon={Paperclip} busy={uploading} aria-label="Attach" onClick={() => file.current?.click()} />
+        <textarea
+          ref={area}
+          rows={1}
+          autoFocus
+          value={text}
+          onChange={(e) => { setText(e.target.value); setPick(0) }}
+          onKeyDown={onKeyDown}
+          placeholder="Message"
+          className="min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] leading-relaxed"
+        />
+        <Button variant="ghost" icon={Sparkles} busy={suggesting} aria-label="Suggest a reply" title="Suggest a reply" onClick={suggest} />
+        <Button variant="primary" icon={ArrowUp} aria-label="Send" disabled={!text.trim()} onClick={() => send()} />
+      </div>
+    </div>
+  )
+}

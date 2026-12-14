@@ -1,0 +1,91 @@
+// Mirrors supabase/migrations
+
+export type Role = 'owner' | 'admin' | 'agent' | 'creator'
+export type Backend = 'claude_code' | 'opencode' | 'antigravity' | 'openrouter'
+export type AiMode = 'off' | 'suggest' | 'auto'
+export type Platform = 'instagram' | 'tiktok' | 'youtube' | 'x' | 'threads'
+export type Format = 'reel' | 'image' | 'carousel' | 'post' | 'thread' | 'video'
+export type ContentStatus = 'idea' | 'generating' | 'ready' | 'scheduled' | 'published' | 'failed'
+
+export interface Profile { id: string; email: string; name: string; role: Role; active: boolean; created_at: string }
+
+export interface AiRoute { service: string; label: string; area: string; backend: Backend; model: string; position: number }
+export interface BackendInfo { installed: boolean; version?: string; models: string[] }
+export interface EngineStatus { id: string; heartbeat_at: string; version: string | null; host: string | null; backends: Partial<Record<Backend, BackendInfo>> }
+export interface Job<R = unknown> { id: string; type: string; payload: Record<string, unknown>; status: 'queued' | 'running' | 'done' | 'failed'; result: R | null; error: string | null; created_at: string; finished_at: string | null }
+
+export interface Bot {
+  id: string; name: string; username: string | null; telegram_id: number | null; enabled: boolean
+  status: 'offline' | 'online' | 'error'; status_detail: string | null
+  description: string; about: string; commands: { command: string; description: string }[]; ai_mode: AiMode; created_at: string
+}
+export interface Folder { id: string; name: string; position: number }
+export interface Tag { id: string; name: string; color: string }
+export interface Contact {
+  id: string; telegram_id: number | null; username: string | null; name: string; phone: string | null; language: string | null
+  folder_id: string | null; blocked: boolean; created_at: string; last_seen_at: string | null
+  tags?: Tag[]
+}
+export interface ContactNote { id: string; contact_id: string; author_id: string | null; body: string; created_at: string }
+export interface Conversation {
+  id: string; bot_id: string; contact_id: string; chat_id: number; business_connection_id: string | null
+  status: 'open' | 'pending' | 'closed'; assignee_id: string | null; ai_mode: AiMode | null; unread: number
+  last_message_at: string; last_message_preview: string; last_inbound_at: string | null; last_outbound_at: string | null
+  ai_draft: string | null; summary: string | null; summary_at: string | null; created_at: string
+  handler: 'bot' | 'ai' | 'team'
+  contact?: Contact; bot?: Pick<Bot, 'id' | 'name' | 'ai_mode'>
+}
+export interface Media { type: string; path?: string; name?: string }
+export interface Message {
+  id: string; conversation_id: string; direction: 'in' | 'out'; sender_type: 'contact' | 'agent' | 'bot' | 'ai' | 'system'
+  sender_id: string | null; text: string; media: Media | null; buttons: { text: string; url?: string }[][] | null
+  status: 'pending' | 'sent' | 'failed' | 'received'; error: string | null; created_at: string
+}
+export interface Template { id: string; shortcut: string; body: string; created_at: string }
+export interface Ticket {
+  id: string; number: number; title: string; description: string
+  status: 'open' | 'in_progress' | 'waiting' | 'resolved'; priority: 'low' | 'normal' | 'high' | 'urgent'
+  contact_id: string | null; conversation_id: string | null; assignee_id: string | null; created_at: string; resolved_at: string | null
+  contact?: Pick<Contact, 'id' | 'name' | 'username'> | null
+}
+export type FlowTrigger = { type: 'command' | 'keyword' | 'first_message' | 'any_message'; value?: string }
+export type FlowStep =
+  | { type: 'message'; text: string; buttons?: { text: string; url?: string }[][] }
+  | { type: 'tag'; tag: string }
+  | { type: 'assign'; profile_id: string }
+  | { type: 'ticket'; title: string }
+  | { type: 'ai_reply' }
+  | { type: 'handoff' }
+  | { type: 'wait'; seconds: number }
+export interface Flow { id: string; name: string; bot_id: string | null; enabled: boolean; trigger: FlowTrigger; steps: FlowStep[]; position: number; created_at: string }
+/** One screen of the chatbot menu, and the button that opens it. `menu` shows buttons, `link` opens a URL, `ai` and `team` hand the chat over. */
+export interface MenuNode { id: string; label: string; type: 'menu' | 'link' | 'ai' | 'team'; text: string; url: string; tag: string; assignee_id: string; children: MenuNode[] }
+export interface ChatMenu {
+  id: string; bot_id: string | null; enabled: boolean; tree: MenuNode; fallback: 'menu' | 'ai' | 'team'
+  back_label: string; home_label: string; resume_hours: number; updated_at: string
+}
+export interface KbDoc { id: string; title: string; content: string; enabled: boolean; updated_at: string }
+export interface Followup { id: string; conversation_id: string; due_at: string; body: string; status: 'scheduled' | 'sent' | 'cancelled' | 'skipped'; rule_id: string | null; created_at: string }
+export interface FollowupRule { id: string; name: string; enabled: boolean; after_hours: number; max_times: number; instruction: string; mode: 'suggest' | 'auto'; created_at: string }
+
+export interface Design { colors?: { bg?: string; fg?: string; accent?: string }; font?: string; logo?: string }
+export interface Project { id: string; slug: string; name: string; niche: string; tone: string; instructions: string; learnings: string; design: Design; archived: boolean; created_at: string }
+export interface Channel { id: string; project_id: string; platform: Platform; handle: string; created_at: string }
+export interface MediaItem { type: 'video' | 'image'; url: string; poster?: string }
+export interface Metrics { views?: number; likes?: number; comments?: number; shares?: number; saves?: number }
+export interface Content {
+  id: string; project_id: string; channel_id: string; platform: Platform; format: Format; status: ContentStatus
+  brief: string; caption: string; body: (string | { title?: string; text?: string })[]; media: MediaItem[]; error: string | null
+  scheduled_at: string | null; published_at: string | null; external_url: string | null; metrics: Metrics; created_at: string
+}
+export interface Analysis { id: string; name: string; project_id: string | null; instruction: string; schedule: string | null; apply_learnings: boolean; enabled: boolean; last_run_at: string | null; created_at: string }
+export interface Report { id: string; analysis_id: string | null; project_id: string | null; title: string; body: string; created_at: string }
+
+export interface Workflow { id: string; kind: string; name: string; enabled: boolean; bot_id: string | null; config: Record<string, unknown>; schedule: string | null; last_run_at: string | null; last_result: string | null; created_at: string }
+
+export interface CrmStats {
+  days: { day: string; inbound: number; outbound: number; new: number }[]
+  open: number; unassigned: number; contacts: number; new_contacts: number
+  first_reply_seconds: number | null; ai_share: number; tickets_open: number; tickets_resolved: number
+  agents: { name: string; sent: number }[]
+}

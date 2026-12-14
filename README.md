@@ -1,0 +1,68 @@
+# Alto
+
+One dashboard for the business: a Telegram CRM, an AI content studio, and small automations.
+
+## How it fits together
+
+```
+ Your team's browser ──►  Dashboard (Cloudflare)  ──►  Supabase (database, logins, files, live updates)
+                                                              ▲
+ Telegram  ◄──────────►  Engine (your VPS or PC)  ────────────┘
+                          ├─ Telegram bots
+                          ├─ AI: Claude Code · OpenCode · Antigravity · OpenRouter
+                          └─ video / image rendering, schedules, workflows
+```
+
+- **Dashboard** (`apps/web`) — what the team sees. Plain static files; it reads and writes the database directly.
+- **Database** (`supabase/migrations`) — the single source of truth, including who may see what.
+- **Engine** (`apps/engine`) — the worker. It needs no open ports: it watches the database for work
+  (a message to send, a video to make) and writes the result back. Install it on any machine with `install.sh`.
+
+## Setup
+
+**1. Database** — create a project at supabase.com, open *SQL Editor*, then paste and run each file in `supabase/migrations` in order (`0001_init.sql`, then `0002_chatbot_menu.sql`).
+Copy from *Settings → API*: the project URL, the `anon` key and the `service_role` key.
+
+**2. Engine** — on the VPS / PC that will do the work:
+
+```bash
+git clone <this repo> alto && cd alto
+bash install.sh
+```
+
+It installs what is missing (Node, ffmpeg, Chrome), asks for the Supabase URL and `service_role` key,
+and keeps the engine running in the background. Sign in once to each AI tool you want to use
+(`claude`, `opencode`, `agy`) on that machine.
+
+**3. Dashboard**
+
+```bash
+cp apps/web/.env.example apps/web/.env    # fill in the Supabase URL and anon key
+npm install
+npm run deploy:web                         # builds and publishes to Cloudflare
+```
+
+**4. First sign-in** — open the dashboard and create an account. The first account becomes the owner;
+everyone else is invited from *Settings → Team*.
+
+**5. Telegram** — create a bot with [@BotFather](https://t.me/BotFather), then *Bots → Add bot* and paste its token.
+To reply from a business account instead of a bot: enable *Business Mode* for the bot in BotFather, then in
+Telegram open *Settings → Telegram Business → Chatbots* and connect it.
+
+## Working on it
+
+```bash
+npm run dev:web       # dashboard at http://localhost:5173
+npm run dev:engine    # engine with auto-restart
+npm run typecheck
+```
+
+Adding to it:
+
+| To add…                 | Where                                                                    |
+| ----------------------- | ------------------------------------------------------------------------ |
+| a micro-workflow        | one file in `apps/engine/src/workflows/` + a line in `registry.ts` and in `apps/web/src/pages/Workflows.tsx` |
+| a background job        | a handler in `apps/engine/src/jobs.ts`; the dashboard calls it with `runJob('type', {...})` |
+| an AI backend           | `apps/engine/src/ai/backends.ts`                                         |
+| a social platform       | `apps/engine/src/content/publishers/`                                    |
+| a screen                | `apps/web/src/pages/`, built from the pieces in `apps/web/src/ui.tsx`     |
