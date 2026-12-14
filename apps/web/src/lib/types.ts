@@ -93,6 +93,7 @@ export interface CrmStats {
 export interface TrackingLink {
   id: string; slug: string; name: string; target: 'business' | 'bot'; bot_id: string | null
   message: string; screen_id: string | null; meta_event: string; enabled: boolean; created_at: string
+  pixel_id: string | null; test_code: string | null
 }
 
 export interface LinkStats {

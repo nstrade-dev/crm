@@ -19,19 +19,29 @@ interface ClickRow {
   fbp: string | null;
   capi_status: string;
   lead_status: string;
-  links: { meta_event: string } | null;
+  links: LinkMeta | null;
   conversations: { chat_id: number } | null;
 }
 
+interface LinkMeta { id: string; meta_event: string; pixel_id: string | null; test_code: string | null }
 interface MetaConfig { pixel: string; token: string; testCode: string }
 
-async function config(): Promise<MetaConfig> {
+/** The pixel a link reports to: its own when it has one, otherwise the default from Tracking → Setup. */
+async function config(link?: Pick<LinkMeta, 'id' | 'pixel_id' | 'test_code'> | null): Promise<MetaConfig> {
+  if (link?.pixel_id?.trim()) {
+    const token = await getSecret(`meta.capi_token:${link.id}`);
+    return { pixel: link.pixel_id.trim(), token: token.trim(), testCode: (link.test_code ?? '').trim() };
+  }
   const [pixel, token, testCode] = await Promise.all([getSetting('tracking.pixel_id'), getSecret('meta.capi_token'), getSetting('tracking.test_code')]);
   return { pixel: pixel.trim(), token: token.trim(), testCode: testCode.trim() };
 }
 
-export async function metaReady(): Promise<boolean> {
-  const c = await config();
+async function linkMeta(linkId: string): Promise<LinkMeta | null> {
+  return must(await db.from('links').select('id, meta_event, pixel_id, test_code').eq('id', linkId).maybeSingle()) as LinkMeta | null;
+}
+
+export async function metaReady(linkId: string): Promise<boolean> {
+  const c = await config(await linkMeta(linkId));
   return Boolean(c.pixel && c.token);
 }
 
@@ -86,15 +96,18 @@ async function drain() {
   const rows = must(
     await db
       .from('link_clicks')
-      .select('id, created_at, ip, user_agent, page_url, fbc, fbp, capi_status, lead_status, links(meta_event), conversations(chat_id)')
+      .select('id, created_at, ip, user_agent, page_url, fbc, fbp, capi_status, lead_status, links(id, meta_event, pixel_id, test_code), conversations(chat_id)')
       .or('capi_status.eq.pending,lead_status.eq.pending')
       .order('created_at')
       .limit(BATCH),
   ) as unknown as ClickRow[];
   if (!rows.length) return;
-  const c = await config();
+  const configs = new Map<string, Promise<MetaConfig>>();
 
   for (const click of rows) {
+    const key = click.links?.pixel_id?.trim() ? click.links.id : 'default';
+    if (!configs.has(key)) configs.set(key, config(click.links));
+    const c = await configs.get(key)!;
     const done = (status: 'sent' | 'failed', error: string | null) => ({
       ...(click.capi_status === 'pending' ? { capi_status: status } : {}),
       ...(click.lead_status === 'pending' ? { lead_status: status } : {}),
@@ -113,9 +126,9 @@ async function drain() {
   }
 }
 
-/** Sends a test event, so the setup can be checked from Meta's "Test events" screen. */
-export async function testMeta() {
-  const c = await config();
+/** Sends a test event (to one link's own pixel, or the default one), so the setup can be checked in Meta's "Test events". */
+export async function testMeta(linkId?: string) {
+  const c = await config(linkId ? await linkMeta(linkId) : null);
   if (!c.pixel || !c.token) throw new Error('Add the Pixel ID and the Conversions API token first');
   await post(c, [{ event_name: 'PageView', event_time: Math.floor(Date.now() / 1000), action_source: 'website', user_data: { client_user_agent: 'NS Trade test', client_ip_address: '127.0.0.1' } }]);
   return { ok: true, test_code: Boolean(c.testCode) };

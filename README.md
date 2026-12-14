@@ -20,7 +20,7 @@ One dashboard for the business: a Telegram CRM, an AI content studio, and small 
 
 ## Setup
 
-**1. Database** — create a project at supabase.com, open *SQL Editor*, then paste and run each file in `supabase/migrations` in order (`0001_init.sql`, `0002_chatbot_menu.sql`, `0003_tracking.sql`).
+**1. Database** — create a project at supabase.com, open *SQL Editor*, then paste and run each file in `supabase/migrations` in order (`0001_init.sql`, `0002_chatbot_menu.sql`, `0003_tracking.sql`, `0004_link_pixels.sql`).
 Copy from *Settings → API*: the project URL, the `anon` key and the `service_role` key.
 
 **2. Engine** — on the VPS / PC that will do the work:

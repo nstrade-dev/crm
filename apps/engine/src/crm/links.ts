@@ -33,7 +33,7 @@ export async function fromLink(conv: ConversationRow & { link_id?: string | null
     if (!click?.links) return { screen: null, bot: true };
     await remember(conv, click.links.id);
     if (!click.conversation_id) {
-      const lead = await metaReady();
+      const lead = await metaReady(click.links.id);
       must(await db.from('link_clicks').update({ conversation_id: conv.id, ...(lead ? { lead_status: 'pending' } : {}) }).eq('id', click.id));
       if (lead) queueMetaDrain();
     }

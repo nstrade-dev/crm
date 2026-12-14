@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Copy, Plus } from 'lucide-react'
 import { can, useMe } from '@/lib/auth'
-import { run, sb, useQ } from '@/lib/data'
+import { run, runJob, sb, useEngine, useQ } from '@/lib/data'
 import { toast } from '@/lib/toast'
 import type { ChatMenu, LinkStats, MenuNode, TrackingLink } from '@/lib/types'
 import { compact, copyText, cx, slugify } from '@/lib/util'
-import { Button, Card, Empty, Field, Input, Page, Pill, Row, Rows, Segmented, Select, Sheet, Spinner, Textarea, Toggle } from '@/ui'
+import { Button, Card, Dot, Empty, Field, Input, Page, Pill, Row, Rows, Segmented, Select, Sheet, Spinner, Textarea, Toggle } from '@/ui'
 import { RowMenu, useBots } from '../crm/parts/shared'
 
 export const linkUrl = (slug: string) => `${location.origin}/l/${slug}`
@@ -21,7 +21,8 @@ const EVENTS = [
 ]
 
 type Draft = Omit<TrackingLink, 'id' | 'created_at'> & { id?: string }
-const blank: Draft = { slug: '', name: '', target: 'business', bot_id: null, message: '', screen_id: null, meta_event: 'Contact', enabled: true }
+const blank: Draft = { slug: '', name: '', target: 'business', bot_id: null, message: '', screen_id: null, meta_event: 'Contact', enabled: true, pixel_id: null, test_code: null }
+const tokenKey = (linkId: string) => `meta.capi_token:${linkId}`
 
 function useSetting(key: string) {
   return useQ<{ value: unknown } | null>(['settings', key], () => sb.from('settings').select('value').eq('key', key).maybeSingle()).data?.value
@@ -64,6 +65,7 @@ export default function Links() {
                     <div className="flex items-center gap-2">
                       <span className="truncate font-medium">{l.name}</span>
                       <Pill>{l.target === 'bot' ? 'Bot' : 'Business'}</Pill>
+                      {l.pixel_id && <Pill>Own pixel</Pill>}
                       {!l.enabled && <Pill>Off</Pill>}
                     </div>
                     <div className="mt-0.5 truncate text-[12.5px] text-muted">/l/{l.slug}</div>
@@ -105,6 +107,13 @@ function LinkForm({ initial, taken, onClose }: { initial: Draft; taken: string[]
   const [d, setD] = useState<Draft>(initial)
   const [slugTouched, setSlugTouched] = useState(Boolean(initial.id))
   const [busy, setBusy] = useState(false)
+  const [ownPixel, setOwnPixel] = useState(Boolean(initial.pixel_id))
+  const [token, setToken] = useState('')
+  const [testing, setTesting] = useState(false)
+  const admin = can.admin(useMe().role)
+  const { online } = useEngine()
+  const secrets = useQ<string[]>(['secrets', 'keys'], () => sb.rpc('secret_keys'), { enabled: admin })
+  const hasToken = Boolean(initial.id && secrets.data?.includes(tokenKey(initial.id)))
   const bots = useBots().data ?? []
   const menus = useQ<ChatMenu[]>(['menus'], () => sb.from('menus').select()).data ?? []
   const set = (patch: Partial<Draft>) => setD((v) => ({ ...v, ...patch }))
@@ -117,13 +126,26 @@ function LinkForm({ initial, taken, onClose }: { initial: Draft; taken: string[]
   const screens = screensOf(menu)
 
   const slugError = d.slug.length > 0 && d.slug.length < 2 ? 'At least 2 characters' : taken.includes(d.slug) ? 'Another link already uses this' : ''
-  const ready = d.name.trim() && d.slug.length >= 2 && !slugError && (d.target === 'bot' || d.message.trim())
+  const pixelId = (d.pixel_id ?? '').replace(/\D/g, '')
+  const pixelReady = !ownPixel || (pixelId && (hasToken || token.trim()))
+  const ready = d.name.trim() && d.slug.length >= 2 && !slugError && (d.target === 'bot' || d.message.trim()) && pixelReady
 
   async function save() {
     setBusy(true)
-    const row = { ...d, name: d.name.trim(), message: d.target === 'business' ? d.message.trim() : '', bot_id: d.target === 'bot' ? d.bot_id : null }
+    const row = {
+      ...d,
+      name: d.name.trim(),
+      message: d.target === 'business' ? d.message.trim() : '',
+      bot_id: d.target === 'bot' ? d.bot_id : null,
+      pixel_id: ownPixel ? pixelId : null,
+      test_code: ownPixel ? (d.test_code ?? '').trim() || null : null,
+    }
     delete row.id
-    const saved = await run(initial.id ? sb.from('links').update(row).eq('id', initial.id).select().single() : sb.from('links').insert(row).select().single())
+    const saved = await run<TrackingLink>(initial.id ? sb.from('links').update(row).eq('id', initial.id).select().single() : sb.from('links').insert(row).select().single())
+    // The token is stored apart from the link, where nobody can read it back. Switching back to the default pixel removes it.
+    if (saved && admin && (token.trim() || (!ownPixel && hasToken))) {
+      await run(sb.rpc('set_secret', { k: tokenKey(saved.id), v: ownPixel ? token.trim() : '' }))
+    }
     setBusy(false)
     if (!saved) return
     if (!initial.id) await copyText(linkUrl(row.slug)).then(() => toast('Saved. Link copied', 'ok'), () => toast('Saved', 'ok'))
@@ -198,11 +220,63 @@ function LinkForm({ initial, taken, onClose }: { initial: Draft; taken: string[]
           {!menu?.enabled && <p className="mt-1.5 text-[12.5px] text-muted">Your chatbot is off, so the chat simply starts with the team.</p>}
         </Field>
 
-        <Field label="Meta event on click">
-          <Select value={d.meta_event} onChange={(e) => set({ meta_event: e.target.value })}>
-            {EVENTS.map((ev) => <option key={ev.value} value={ev.value}>{ev.label}</option>)}
-          </Select>
-        </Field>
+        <div className="space-y-4 border-t border-line pt-4">
+          <Field label="Meta event on click">
+            <Select value={d.meta_event} onChange={(e) => set({ meta_event: e.target.value })}>
+              {EVENTS.map((ev) => <option key={ev.value} value={ev.value}>{ev.label}</option>)}
+            </Select>
+          </Field>
+
+          {d.meta_event && (
+            <Field label="Meta pixel">
+              <Segmented
+                value={ownPixel ? 'own' : 'default'}
+                onChange={(v) => admin && setOwnPixel(v === 'own')}
+                options={[{ value: 'default', label: 'Default pixel' }, { value: 'own', label: 'Own pixel' }]}
+              />
+              <p className="mt-2 text-[12.5px] text-muted">
+                {ownPixel ? 'Clicks from this link go only to the pixel below.' : 'Uses the pixel from Tracking → Setup.'}
+                {!admin && ' Only admins can change this.'}
+              </p>
+            </Field>
+          )}
+
+          {d.meta_event && ownPixel && admin && (
+            <>
+              <Field label="Pixel ID">
+                <Input value={d.pixel_id ?? ''} placeholder="123456789012345" inputMode="numeric" onChange={(e) => set({ pixel_id: e.target.value.replace(/\D/g, '') })} />
+              </Field>
+              <Field label="Conversions API token">
+                <Input type="password" autoComplete="off" placeholder={hasToken ? '••••••••••••••••' : 'From Events Manager → Settings'} value={token} onChange={(e) => setToken(e.target.value)} />
+                <p className="mt-1.5 flex items-center gap-2 text-[12.5px] text-muted">
+                  <Dot tone={hasToken ? 'green' : 'gray'} />{hasToken ? 'Saved. Type a new one to replace it.' : 'Saved with the link. It can never be read back.'}
+                </p>
+              </Field>
+              <Field label="Test event code">
+                <Input value={d.test_code ?? ''} placeholder="Optional, e.g. TEST12345" onChange={(e) => set({ test_code: e.target.value })} />
+              </Field>
+              {initial.id && (
+                <Button
+                  busy={testing}
+                  disabled={!online || !hasToken || !initial.pixel_id}
+                  onClick={async () => {
+                    setTesting(true)
+                    try {
+                      const r = await runJob<{ test_code: boolean }>('meta.test', { link_id: initial.id }, 40_000)
+                      toast(r.test_code ? 'Sent. Check Events Manager → Test events' : 'Meta accepted the test event', 'ok')
+                    } catch (e) {
+                      toast((e as Error).message)
+                    }
+                    setTesting(false)
+                  }}
+                >
+                  Send test event
+                </Button>
+              )}
+            </>
+          )}
+          {d.meta_event && ownPixel && !admin && <p className="text-[12.5px] text-muted">Pixel {initial.pixel_id}</p>}
+        </div>
       </div>
     </Sheet>
   )

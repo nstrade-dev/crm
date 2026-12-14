@@ -76,7 +76,10 @@ export default function Setup() {
         </Card>
 
         <Card className="space-y-4 p-5">
-          <h2 className="font-medium">Meta Pixel and Conversions API</h2>
+          <div>
+            <h2 className="font-medium">Default Meta pixel</h2>
+            <p className="mt-1 text-[12.5px] text-muted">Every link reports here, unless you give a link its own pixel.</p>
+          </div>
           <SettingField label="Pixel ID" k="tracking.pixel_id" placeholder="123456789012345" clean={(v) => v.replace(/\D/g, '')} />
 
           <Field label="Conversions API token">

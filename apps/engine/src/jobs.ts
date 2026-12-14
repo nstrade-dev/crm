@@ -30,7 +30,7 @@ const handlers: Record<string, Handler> = {
   'content.generate': (job) => generateContent(job.payload),
   'analysis.run': (job) => runAnalysis(job.payload),
   'workflow.run': async (job) => ({ result: await runWorkflow(text(job, 'workflow_id'), botById) }),
-  'meta.test': () => testMeta(),
+  'meta.test': (job) => testMeta(typeof job.payload.link_id === 'string' ? job.payload.link_id : undefined),
   'ai.test': async (job) => {
     const started = Date.now();
     const answer = await runAI({ service: text(job, 'service'), prompt: 'Reply with one short friendly sentence confirming you are working.' });
