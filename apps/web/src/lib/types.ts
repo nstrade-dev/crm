@@ -89,3 +89,15 @@ export interface CrmStats {
   first_reply_seconds: number | null; ai_share: number; tickets_open: number; tickets_resolved: number
   agents: { name: string; sent: number }[]
 }
+
+export interface TrackingLink {
+  id: string; slug: string; name: string; target: 'business' | 'bot'; bot_id: string | null
+  message: string; screen_id: string | null; meta_event: string; enabled: boolean; created_at: string
+}
+
+export interface LinkStats {
+  days: { day: string; clicks: number; chats: number }[]
+  links: Record<string, { clicks: number; people: number; chats: number; failed: number }>
+  sources: { source: string; clicks: number }[]
+  clicks: number; chats: number; meta_sent: number; meta_failed: number; meta_error: string | null
+}

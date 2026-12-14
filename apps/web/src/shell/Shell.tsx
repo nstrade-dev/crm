@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
-  BarChart3, BookOpen, Bot, Clapperboard, Inbox, LayoutGrid, MessagesSquare, LogOut, Moon, Search, Settings, Sun, Ticket, TrendingUp, UserRound, Users, Workflow, Zap, type LucideIcon,
+  BarChart3, BookOpen, Bot, Link2, Radar, SlidersHorizontal, Clapperboard, Inbox, LayoutGrid, MessagesSquare, LogOut, Moon, Search, Settings, Sun, Ticket, TrendingUp, UserRound, Users, Workflow, Zap, type LucideIcon,
 } from 'lucide-react'
 import { can, useMe } from '@/lib/auth'
 import { BRAND } from '@/lib/brand'
@@ -14,10 +14,11 @@ import { Avatar, Dot, Kbd, Menu, MenuItem } from '@/ui'
 
 interface NavItem { to: string; label: string; icon: LucideIcon; end?: boolean }
 
-// The product is two dashboards that share one frame. Each has its own sidebar.
-type Area = 'crm' | 'content'
+// The product is three dashboards that share one frame. Each has its own sidebar.
+type Area = 'crm' | 'tracking' | 'content'
 const AREAS: { id: Area; label: string; home: string; icon: LucideIcon }[] = [
   { id: 'crm', label: 'CRM', home: '/inbox', icon: MessagesSquare },
+  { id: 'tracking', label: 'Tracking', home: '/tracking', icon: Radar },
   { id: 'content', label: 'Content', home: '/content', icon: Clapperboard },
 ]
 
@@ -35,6 +36,11 @@ const CRM_NAV: NavItem[][] = [
     { to: '/analytics', label: 'Analytics', icon: BarChart3 },
   ],
 ]
+const TRACKING_NAV: NavItem[] = [
+  { to: '/tracking', label: 'Links', icon: Link2, end: true },
+  { to: '/tracking/analytics', label: 'Analytics', icon: BarChart3 },
+]
+const TRACKING_SETUP: NavItem = { to: '/tracking/setup', label: 'Setup', icon: SlidersHorizontal }
 const CONTENT_NAV: NavItem[] = [
   { to: '/content', label: 'Brands', icon: LayoutGrid, end: true },
   { to: '/content/insights', label: 'Insights', icon: TrendingUp },
@@ -47,6 +53,7 @@ const SHARED_NAV: NavItem[] = [
 
 function areaOf(pathname: string): Area | null {
   if (pathname.startsWith('/content')) return 'content'
+  if (pathname.startsWith('/tracking')) return 'tracking'
   if (CRM_NAV.flat().some((i) => pathname.startsWith(i.to))) return 'crm'
   return null
 }
@@ -84,7 +91,8 @@ export function Shell() {
   useLiveSync(true)
 
   // Which dashboard is showing. Shared pages (Workflows, Settings) keep whichever one you came from.
-  const areas = AREAS.filter((a) => (a.id === 'crm' ? can.crm(me.role) : can.content(me.role)))
+  const areas = AREAS.filter((a) => (a.id === 'content' ? can.content(me.role) : can.crm(me.role)))
+  const trackingNav = can.admin(me.role) ? [...TRACKING_NAV, TRACKING_SETUP] : TRACKING_NAV
   const here = areaOf(pathname)
   const [last, setLast] = useState<Area | null>(() => localStorage.getItem('area') as Area | null)
   useEffect(() => {
@@ -115,7 +123,7 @@ export function Shell() {
   }, [])
 
   const shared = can.admin(me.role) ? SHARED_NAV : []
-  const everyPage = [...(can.crm(me.role) ? CRM_NAV.flat() : []), ...(can.content(me.role) ? CONTENT_NAV : []), ...shared]
+  const everyPage = [...(can.crm(me.role) ? [...CRM_NAV.flat(), ...trackingNav] : []), ...(can.content(me.role) ? CONTENT_NAV : []), ...shared]
 
   const logo = (
     <div className="flex size-[42px] shrink-0 items-center justify-center rounded-[14px] border border-line-strong bg-ink/[0.06] font-serif text-[23px] leading-none italic">{BRAND.mark}</div>
@@ -176,6 +184,11 @@ export function Shell() {
               {group.map((item) => <PageRow key={item.to} item={item} badge={item.to === '/inbox' ? unread.data?.length : undefined} />)}
             </div>
           ))}
+          {area === 'tracking' && (
+            <div className="space-y-0.5 py-3">
+              {trackingNav.map((item) => <PageRow key={item.to} item={item} />)}
+            </div>
+          )}
           {area === 'content' && (
             <>
               <div className="space-y-0.5 py-3">

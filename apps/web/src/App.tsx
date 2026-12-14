@@ -13,6 +13,9 @@ const Automation = lazy(() => import('./pages/crm/Automation'))
 const Knowledge = lazy(() => import('./pages/crm/Knowledge'))
 const Bots = lazy(() => import('./pages/crm/Bots'))
 const Analytics = lazy(() => import('./pages/crm/Analytics'))
+const Links = lazy(() => import('./pages/tracking/Links'))
+const TrackingAnalytics = lazy(() => import('./pages/tracking/Analytics'))
+const TrackingSetup = lazy(() => import('./pages/tracking/Setup'))
 const Projects = lazy(() => import('./pages/content/Projects'))
 const AllInsights = lazy(() => import('./pages/content/AllInsights'))
 const Studio = lazy(() => import('./pages/content/Studio'))
@@ -52,6 +55,9 @@ export function App() {
               <Route path="knowledge" element={<Knowledge />} />
               <Route path="bots" element={<Bots />} />
               <Route path="analytics" element={<Analytics />} />
+              <Route path="tracking" element={<Links />} />
+              <Route path="tracking/analytics" element={<TrackingAnalytics />} />
+              {admin && <Route path="tracking/setup" element={<TrackingSetup />} />}
             </>
           )}
           {content && (

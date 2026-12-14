@@ -1,20 +1,7 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import { QueryClientProvider } from '@tanstack/react-query'
-import { BrowserRouter } from 'react-router-dom'
-import { App } from './App'
-import { AuthProvider } from './lib/auth'
-import { queryClient } from './lib/data'
 import './index.css'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <AuthProvider>
-          <App />
-        </AuthProvider>
-      </BrowserRouter>
-    </QueryClientProvider>
-  </StrictMode>,
-)
+// /l/<name> is a public tracking link: it only records the click and forwards the visitor to Telegram,
+// so it loads a tiny page instead of the whole dashboard.
+const link = /^\/l\/([^/]+)\/?$/.exec(location.pathname)
+if (link) void import('./go').then((m) => m.go(decodeURIComponent(link[1])))
+else void import('./boot').then((m) => m.boot())

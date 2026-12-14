@@ -5,7 +5,8 @@ import type { AiMode, BotRow, ContactRow, ConversationRow } from '../types.ts';
 import { logError, safely } from '../util.ts';
 import { autoReply, suggest } from './ai.ts';
 import { runFlows } from './flows.ts';
-import { menuFor, onTyped, openScreen, parseTap, tapLabel } from './menu.ts';
+import { clickFrom, fromLink } from './links.ts';
+import { menuFor, onTyped, openScreen, parseTap, ROOT, tapLabel } from './menu.ts';
 
 const AI_DEBOUNCE_MS = 4_000;
 const aiTimers = new Map<string, NodeJS.Timeout>();
@@ -116,13 +117,15 @@ export async function handleInbound(bot: BotRow, tg: TelegramBot, event: Incomin
   }
 
   const fromOwner = event.fromOwner;
+  // A tracking link's "/start c<click id>" is stored as a plain "/start": the id means nothing to the team.
+  const text = !fromOwner && clickFrom(event.text) ? '/start' : event.text;
   must(
     await db.from('messages').insert({
       conversation_id: conv.id,
       direction: fromOwner ? 'out' : 'in',
       sender_type: fromOwner ? 'agent' : 'contact',
       status: fromOwner ? 'sent' : 'received',
-      text: tap && menu ? tapLabel(menu, tap) : event.text,
+      text: tap && menu ? tapLabel(menu, tap) : text,
       media: await storeMedia(tg, conv.id, event),
       // A tapped button reuses the id of the message it sits on, so it is not recorded as a Telegram message.
       telegram_message_id: event.kind === 'callback' ? null : event.messageId,
@@ -131,11 +134,19 @@ export async function handleInbound(bot: BotRow, tg: TelegramBot, event: Incomin
   if (fromOwner) return;
 
   if (tap && menu) return openScreen(menu, conv, contact, tap.id, event.messageId);
-  if (await runFlows(conv, contact, event.text)) return;
+
+  // Arrived through a tracking link: open the screen that link points to.
+  const via = await fromLink(conv, event.text, Boolean(event.businessConnectionId));
+  if (via && menu && (via.screen || via.bot)) {
+    if (conv.handler !== 'bot') must(await db.from('conversations').update({ handler: 'bot' }).eq('id', conv.id));
+    return openScreen(menu, { ...conv, handler: 'bot' }, contact, via.screen ?? ROOT);
+  }
+
+  if (await runFlows(conv, contact, text)) return;
 
   let mode = conv.ai_mode ?? bot.ai_mode;
   if (menu) {
-    const next = await onTyped(menu, conv, contact, event.text);
+    const next = await onTyped(menu, conv, contact, text);
     if (next === 'done') return;
     // With the team in charge the AI may still draft replies for them, but it never answers on its own.
     mode = next === 'ai' ? 'auto' : (conv.ai_mode ?? (bot.ai_mode === 'auto' ? 'suggest' : bot.ai_mode));

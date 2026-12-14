@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { startRealtime } from './db.ts';
 import { env } from './env.ts';
+import { startMeta } from './crm/meta.ts';
 import { startHeartbeat } from './heartbeat.ts';
 import { startJobs } from './jobs.ts';
 import { startScheduler } from './scheduler.ts';
@@ -19,6 +20,7 @@ const heartbeat = startHeartbeat();
 const workflows = startWorkflows();
 const stopTelegram = startTelegram();
 const jobs = await startJobs();
+const meta = startMeta();
 const stopScheduler = startScheduler();
 const stopRealtime = startRealtime();
 
@@ -27,7 +29,7 @@ async function shutdown(signal: string) {
   if (closing) return;
   closing = true;
   log('engine', `${signal} received, shutting down`);
-  [heartbeat, workflows, jobs].forEach(clearInterval);
+  [heartbeat, workflows, jobs, meta].forEach(clearInterval);
   stopScheduler();
   await Promise.race([Promise.allSettled([stopTelegram(), stopRealtime()]), new Promise((r) => setTimeout(r, 8_000))]);
   process.exit(0);

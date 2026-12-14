@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import type { CrmStats } from '@/lib/types'
 import { compact, cx } from '@/lib/util'
 
-type Day = CrmStats['days'][number]
+type Series<K extends string> = readonly { key: K; label: string; color: string }[]
+type DayOf<K extends string> = { day: string } & Record<K, number>
 
 // Two categorical hues that stay distinguishable (also for colour-blind readers) on both the dark and light surface.
 const SERIES = [
@@ -28,8 +28,12 @@ export function LineKey({ color }: { color: string }) {
   return <span style={{ background: color }} className="inline-block h-0.5 w-3.5 shrink-0 rounded-full" />
 }
 
-/** Messages in and out per day. Hover or use the arrow keys to read exact values. */
-export function MessagesChart({ days }: { days: Day[] }) {
+/** Two lines per day (messages in and out, unless other series are given). Hover or use the arrow keys to read exact values. */
+export function MessagesChart<K extends string = (typeof SERIES)[number]['key']>({ days, series = SERIES as unknown as Series<K>, label = 'Messages per day' }: {
+  days: DayOf<NoInfer<K>>[]
+  series?: Series<K>
+  label?: string
+}) {
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [hover, setHover] = useState<number | null>(null)
@@ -43,15 +47,15 @@ export function MessagesChart({ days }: { days: Day[] }) {
 
   const n = days.length
   const innerH = HEIGHT - PAD.top - PAD.bottom
-  const top = niceMax(Math.max(0, ...days.flatMap((d) => [d.inbound, d.outbound])))
+  const top = niceMax(Math.max(0, ...days.flatMap((d) => series.map((s) => d[s.key]))))
   const y = (v: number) => PAD.top + innerH - (v / top) * innerH
 
   // Name each line at its right end when the two ends are far enough apart; otherwise the legend carries it.
   const last = days[n - 1]
-  const labelsFit = last ? Math.abs(y(last.inbound) - y(last.outbound)) >= 15 : false
+  const labelsFit = last && series.length === 2 ? Math.abs(y(last[series[0].key]) - y(last[series[1].key])) >= 15 : false
   const innerW = Math.max(0, width - PAD.left - (labelsFit ? LABEL_ROOM : 12))
   const x = (i: number) => PAD.left + (n > 1 ? (i * innerW) / (n - 1) : innerW / 2)
-  const path = (key: 'inbound' | 'outbound') => days.map((d, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(d[key]).toFixed(1)}`).join('')
+  const path = (key: K) => days.map((d, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(d[key]).toFixed(1)}`).join('')
   const every = Math.ceil(n / 6)
 
   function onMove(e: PointerEvent<SVGSVGElement>) {
@@ -68,7 +72,7 @@ export function MessagesChart({ days }: { days: Day[] }) {
   return (
     <div>
       <div className="mb-3 flex items-center gap-5 text-[12.5px] text-muted">
-        {SERIES.map((s) => <span key={s.key} className="flex items-center gap-2"><LineKey color={s.color} />{s.label}</span>)}
+        {series.map((s) => <span key={s.key} className="flex items-center gap-2"><LineKey color={s.color} />{s.label}</span>)}
       </div>
 
       <div ref={box} className="relative">
@@ -77,7 +81,7 @@ export function MessagesChart({ days }: { days: Day[] }) {
             width={width}
             height={HEIGHT}
             role="img"
-            aria-label="Inbound and outbound messages per day"
+            aria-label={label}
             tabIndex={0}
             onPointerMove={onMove}
             onPointerLeave={() => setHover(null)}
@@ -101,7 +105,7 @@ export function MessagesChart({ days }: { days: Day[] }) {
 
             {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={PAD.top + innerH} stroke="white" strokeOpacity={0.22} />}
 
-            {SERIES.map((s) => (
+            {series.map((s) => (
               <g key={s.key}>
                 <path d={path(s.key)} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
                 <circle cx={x(hover ?? n - 1)} cy={y(days[hover ?? n - 1][s.key])} r={4.5} fill={s.color} stroke={SURFACE} strokeWidth={2} />
@@ -117,7 +121,7 @@ export function MessagesChart({ days }: { days: Day[] }) {
             className="pointer-events-none absolute top-2 min-w-36 rounded-2xl border border-line-strong bg-overlay px-3.5 py-2.5 shadow-2xl"
           >
             <div className="mb-1.5 text-[12px] text-muted">{dayLabel(days[hover].day)}</div>
-            {SERIES.map((s) => (
+            {series.map((s) => (
               <div key={s.key} className="flex items-center gap-2 text-[13px]">
                 <LineKey color={s.color} />
                 <span className="font-medium tabular-nums">{days[hover][s.key]}</span>
@@ -131,9 +135,9 @@ export function MessagesChart({ days }: { days: Day[] }) {
       {/* The same numbers as a table for screen readers. Wrapped, because a table ignores the size limits that hide it. */}
       <div className="sr-only">
       <table>
-        <caption>Messages per day</caption>
-        <thead><tr><th>Day</th><th>Inbound</th><th>Outbound</th></tr></thead>
-        <tbody>{days.map((d) => <tr key={d.day}><td>{d.day}</td><td>{d.inbound}</td><td>{d.outbound}</td></tr>)}</tbody>
+        <caption>{label}</caption>
+        <thead><tr><th>Day</th>{series.map((s) => <th key={s.key}>{s.label}</th>)}</tr></thead>
+        <tbody>{days.map((d) => <tr key={d.day}><td>{d.day}</td>{series.map((s) => <td key={s.key}>{d[s.key]}</td>)}</tr>)}</tbody>
       </table>
       </div>
     </div>

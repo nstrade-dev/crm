@@ -38,6 +38,8 @@ export interface ConversationRow {
   /** Who answers the customer right now: the chatbot menu, the AI, or the team. */
   handler: 'bot' | 'ai' | 'team';
   menu_shown_at: string | null;
+  /** The tracking link that brought this customer, if any. */
+  link_id: string | null;
 }
 
 export interface MessageRow {
