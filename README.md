@@ -1,4 +1,4 @@
-# Alto
+# NS Trade
 
 One dashboard for the business: a Telegram CRM, an AI content studio, and small automations.
 

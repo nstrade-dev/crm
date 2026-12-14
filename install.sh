@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Alto engine installer. Run it from the project folder on the machine that will do the work:
+# NS Trade engine installer. Run it from the project folder on the machine that will do the work:
 #   bash install.sh
 # Safe to run again at any time: it only fills in what is missing.
 set -euo pipefail
@@ -135,7 +135,7 @@ if [ "$OS" = "Linux" ] && have systemctl && [ -d /run/systemd/system ] && can_ro
   RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
   $SUDO tee "/etc/systemd/system/$SERVICE.service" >/dev/null <<UNIT
 [Unit]
-Description=Alto engine
+Description=NS Trade engine
 After=network-online.target
 Wants=network-online.target
 

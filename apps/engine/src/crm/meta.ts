@@ -117,7 +117,7 @@ async function drain() {
 export async function testMeta() {
   const c = await config();
   if (!c.pixel || !c.token) throw new Error('Add the Pixel ID and the Conversions API token first');
-  await post(c, [{ event_name: 'PageView', event_time: Math.floor(Date.now() / 1000), action_source: 'website', user_data: { client_user_agent: 'Alto test', client_ip_address: '127.0.0.1' } }]);
+  await post(c, [{ event_name: 'PageView', event_time: Math.floor(Date.now() / 1000), action_source: 'website', user_data: { client_user_agent: 'NS Trade test', client_ip_address: '127.0.0.1' } }]);
   return { ok: true, test_code: Boolean(c.testCode) };
 }
 

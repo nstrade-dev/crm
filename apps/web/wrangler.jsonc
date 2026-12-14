@@ -1,7 +1,7 @@
 {
   // Cloudflare serves the built dashboard as static files. All data goes straight
   // from the browser to Supabase, so there is no server code to run here.
-  "name": "alto",
+  "name": "ns-trade",
   "compatibility_date": "2026-11-01",
   "assets": {
     "directory": "./dist",

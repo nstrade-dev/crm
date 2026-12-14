@@ -1,4 +1,4 @@
--- Alto: one database for the CRM, content studio, micro-workflows and system settings.
+-- NS Trade: one database for the CRM, content studio, micro-workflows and system settings.
 -- The web app talks to this database directly (protected by the access rules at the bottom).
 -- The engine (on the VPS) uses the service key, which bypasses those rules.
 
