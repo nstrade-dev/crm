@@ -4,10 +4,11 @@ import { useNavigate } from 'react-router-dom'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { sb, useQ } from '@/lib/data'
 import { addDays, formatDay, todayIn, useTimezone, weekdayIndex } from '@/lib/days'
-import type { CalendarDay, Tag } from '@/lib/types'
+import type { CalendarDay } from '@/lib/types'
 import { cx } from '@/lib/util'
 import { Button, Page, Spinner } from '@/ui'
-import { Swatch, TagFilter, TagsSheet, useShownTags, useTagBook } from './parts/tags'
+import { CardRows, CardSettings, useCardItems, type Item } from './parts/dayCard'
+import { Swatch } from './parts/tags'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -29,9 +30,7 @@ export default function Calendar() {
   const today = todayIn(tz)
   const navigate = useNavigate()
   const [month, setMonth] = useState(today.slice(0, 7))
-  const [managing, setManaging] = useState(false)
-  const { tags, groupOf } = useTagBook()
-  const [shown, setShown] = useShownTags('calendar')
+  const { shown } = useCardItems()
   const days = useMemo(() => gridFor(month), [month])
 
   const stats = useQ<CalendarDay[]>(['calendar_stats', days[0], days[41]], () => sb.rpc('calendar_stats', { p_from: days[0], p_to: days[41] }), {
@@ -41,7 +40,8 @@ export default function Calendar() {
   })
   const byDay = new Map((stats.data ?? []).map((d) => [d.day, d]))
   const busiest = Math.max(1, ...(stats.data ?? []).map((d) => d.chats))
-  const shownTags = shown.map((id) => tags.find((t) => t.id === id)).filter((t): t is Tag => Boolean(t))
+  // The preview in Customize uses a real day: the latest one with chats.
+  const sample = [...(stats.data ?? [])].filter((d) => d.day <= today && d.chats > 0).sort((a, b) => b.day.localeCompare(a.day))[0]
 
   return (
     <Page
@@ -55,9 +55,7 @@ export default function Calendar() {
         </div>
       }
       actions={
-        <>
-          <TagFilter value={shown} onChange={setShown} onManage={() => setManaging(true)} label="Tags shown" />
-        </>
+<CardSettings sample={sample} />
       }
     >
       {!stats.data ? <Spinner /> : (
@@ -75,8 +73,7 @@ export default function Calendar() {
                 today={day === today}
                 future={day > today}
                 heat={(byDay.get(day)?.chats ?? 0) / busiest}
-                tags={shownTags}
-                groupName={(t) => groupOf(t)?.name}
+                items={shown}
                 side={i % 7 >= 4 ? 'right' : 'left'}
                 above={i >= 28}
                 onOpen={() => navigate(`/calendar/${day}`)}
@@ -85,18 +82,18 @@ export default function Calendar() {
           </div>
         </div>
       )}
-      {managing && <TagsSheet onClose={() => setManaging(false)} />}
     </Page>
   )
 }
 
-function DayCell({ day, stats: s, inMonth, today, future, heat, tags, groupName, side, above, onOpen }: {
+function DayCell({ day, stats: s, inMonth, today, future, heat, items, side, above, onOpen }: {
   day: string; stats?: CalendarDay; inMonth: boolean; today: boolean; future: boolean; heat: number
-  tags: Tag[]; groupName: (t: Tag) => string | undefined; side: 'left' | 'right'; above: boolean; onOpen: () => void
+  items: Item[]; side: 'left' | 'right'; above: boolean; onOpen: () => void
 }) {
   const [hover, setHover] = useState(false)
   const active = Boolean(s && (s.chats || s.tickets || s.closed))
-  const dots = tags.filter((t) => s?.tags[t.id])
+  // The first tags of the summary that happened that day get a dot on the cell, in the summary's order.
+  const dots = items.flatMap((i) => (i.tag && s?.tags[i.tag.id] ? [i.tag] : []))
 
   return (
     <div className="relative" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
@@ -139,36 +136,9 @@ function DayCell({ day, stats: s, inMonth, today, future, heat, tags, groupName,
           )}
         >
           <div className="mb-3 text-[13px] font-medium">{formatDay(day, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
-          <div className="space-y-1.5 text-[13px]">
-            <Line label="Chats in" value={s.chats} strong />
-            <Line label="New topics" value={s.new_topics} />
-            <Line label="Continued" value={Math.max(0, s.chats - s.new_topics)} />
-            <Line label="Closed" value={s.closed} />
-            <Line label="New tickets" value={s.tickets} />
-            <Line label="Messages in" value={s.messages_in} />
-          </div>
-          {tags.length > 0 && (
-            <div className="mt-3 space-y-1.5 border-t border-line pt-3 text-[13px]">
-              {tags.map((t) => (
-                <div key={t.id} className="flex items-center gap-2">
-                  <Swatch tone={t.color} />
-                  <span className="min-w-0 flex-1 truncate">{groupName(t) && <span className="text-muted">{groupName(t)} · </span>}{t.name}</span>
-                  <span className="tabular-nums">{s.tags[t.id] ?? 0}</span>
-                </div>
-              ))}
-            </div>
-          )}
+          {items.length ? <CardRows items={items} stats={s} /> : <div className="text-[12.5px] text-muted">Pick what to show in Customize</div>}
         </div>
       )}
-    </div>
-  )
-}
-
-function Line({ label, value, strong }: { label: string; value: number; strong?: boolean }) {
-  return (
-    <div className="flex items-center justify-between">
-      <span className="text-muted">{label}</span>
-      <span className={cx('tabular-nums', strong && 'font-medium')}>{value}</span>
     </div>
   )
 }

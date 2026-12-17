@@ -1,15 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Search } from 'lucide-react'
-import { useMe } from '@/lib/auth'
+import { Search, SlidersHorizontal, X } from 'lucide-react'
+import { useMe, useTeam } from '@/lib/auth'
 import { run, sb, useQ } from '@/lib/data'
 import type { Live } from '@/lib/live'
 import type { Conversation } from '@/lib/types'
 import { cx, shortTime } from '@/lib/util'
-import { Avatar, Button, Empty, Segmented, Spinner } from '@/ui'
+import { Avatar, Button, Empty, Menu, Segmented, Select, Spinner, Toggle } from '@/ui'
 import { Chat } from './parts/Chat'
 import { Details } from './parts/Details'
 import { CONTACT_TABLES, contactName, safeTerm, useBots } from './parts/shared'
+import { Swatch, useTagBook } from './parts/tags'
 
 type Tab = 'open' | 'mine' | 'closed'
 const TABS: { value: Tab; label: string }[] = [
@@ -30,20 +31,62 @@ async function searchConversations(term: string) {
 
 const PAGE = 50
 
-function listConversations(tab: Tab, me: string, limit: number) {
-  const q = sb.from('conversations').select(SELECT).order('last_message_at', { ascending: false }).limit(limit)
-  if (tab === 'closed') return q.eq('status', 'closed')
-  if (tab === 'mine') return q.neq('status', 'closed').eq('assignee_id', me)
-  return q.neq('status', 'closed')
+type Sort = 'newest' | 'oldest' | 'unread'
+const SORTS: { value: Sort; label: string }[] = [
+  { value: 'newest', label: 'Newest' },
+  { value: 'oldest', label: 'Oldest' },
+  { value: 'unread', label: 'Most unread' },
+]
+const ORDER: Record<Sort, (a: Conversation, b: Conversation) => number> = {
+  newest: (a, b) => Date.parse(b.last_message_at) - Date.parse(a.last_message_at),
+  oldest: (a, b) => Date.parse(a.last_message_at) - Date.parse(b.last_message_at),
+  unread: (a, b) => b.unread - a.unread || Date.parse(b.last_message_at) - Date.parse(a.last_message_at),
 }
 
-/** Which chats each tab shows, so a live change can move a chat in or out of the list without reloading it. */
-const FITS: Record<Tab, (c: Conversation, me: string) => boolean> = {
-  open: (c) => c.status !== 'closed',
-  mine: (c, me) => c.status !== 'closed' && c.assignee_id === me,
-  closed: (c) => c.status === 'closed',
+/** What narrows the list beyond the tab. Empty strings mean "any". */
+interface Filters { unread: boolean; assignee: string; bot: string; tag: string }
+const NO_FILTERS: Filters = { unread: false, assignee: '', bot: '', tag: '' }
+
+// With a tag filter, only chats whose contact has that tag come back.
+const TAGGED = '*, contact:contacts!inner(*, tags(*), tagged:contact_tags!inner(tag_id)), bot:bots(id, name, ai_mode)'
+
+function listConversations(tab: Tab, me: string, limit: number, sort: Sort, f: Filters) {
+  let q = sb.from('conversations').select(f.tag ? TAGGED : SELECT)
+  q = sort === 'unread'
+    ? q.order('unread', { ascending: false }).order('last_message_at', { ascending: false })
+    : q.order('last_message_at', { ascending: sort === 'oldest' })
+  q = q.limit(limit)
+  if (tab === 'closed') q = q.eq('status', 'closed')
+  else q = q.neq('status', 'closed')
+  if (tab === 'mine') q = q.eq('assignee_id', me)
+  else if (f.assignee === 'none') q = q.is('assignee_id', null)
+  else if (f.assignee) q = q.eq('assignee_id', f.assignee)
+  if (f.unread) q = q.gt('unread', 0)
+  if (f.bot) q = q.eq('bot_id', f.bot)
+  if (f.tag) q = q.eq('contact.tagged.tag_id', f.tag)
+  return q
 }
-const newestFirst = (a: Conversation, b: Conversation) => Date.parse(b.last_message_at) - Date.parse(a.last_message_at)
+
+/** Which chats the list shows, so a live change can move a chat in or out of the list without reloading it. */
+function fits(c: Conversation, tab: Tab, me: string, f: Filters) {
+  if (tab === 'closed' ? c.status !== 'closed' : c.status === 'closed') return false
+  if (tab === 'mine' && c.assignee_id !== me) return false
+  if (tab !== 'mine' && f.assignee === 'none' && c.assignee_id) return false
+  if (tab !== 'mine' && f.assignee && f.assignee !== 'none' && c.assignee_id !== f.assignee) return false
+  if (f.unread && !c.unread) return false
+  if (f.bot && c.bot_id !== f.bot) return false
+  // A chat that just arrived has no contact attached yet; let the database decide.
+  if (f.tag && c.contact && !c.contact.tags?.some((t) => t.id === f.tag)) return false
+  return true
+}
+
+function useSavedSort(): [Sort, (s: Sort) => void] {
+  const [sort, setSort] = useState<Sort>(() => {
+    const saved = localStorage.getItem('inbox-sort')
+    return SORTS.some((s) => s.value === saved) ? (saved as Sort) : 'newest'
+  })
+  return [sort, (s) => { setSort(s); localStorage.setItem('inbox-sort', s) }]
+}
 
 export default function Inbox() {
   const { id } = useParams()
@@ -53,14 +96,24 @@ export default function Inbox() {
   const [search, setSearch] = useState('')
   const [details, setDetails] = useState(true)
   const [limit, setLimit] = useState(PAGE)
+  const [sort, setSort] = useSavedSort()
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS)
   const term = safeTerm(search)
+  const view = (change: () => void) => { change(); setLimit(PAGE) }
 
   const bots = useBots()
+  const manyBots = (bots.data?.length ?? 0) > 1
   const searching = term.length > 1
-  const list = useQ<Conversation[]>([TABLES, 'list', tab, term, limit], () => (searching ? searchConversations(term) : listConversations(tab, me.id, limit)), {
-    // While "Show more" loads, keep the chats already shown (but never show another tab's chats).
-    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === tab && prevQuery.queryKey[3] === term ? prev : undefined),
-    meta: { live: { belongs: (c: Conversation) => searching || FITS[tab](c, me.id), order: newestFirst } satisfies Live<Conversation> },
+  const viewKey = JSON.stringify([tab, term, sort, filters])
+  const list = useQ<Conversation[]>([TABLES, 'list', viewKey, limit], () => (searching ? searchConversations(term) : listConversations(tab, me.id, limit, sort, filters)), {
+    // While "Show more" loads, keep the chats already shown (but never show another view's chats).
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === viewKey ? prev : undefined),
+    meta: {
+      live: {
+        belongs: (c: Conversation) => searching || fits(c, tab, me.id, filters),
+        order: searching ? ORDER.newest : ORDER[sort],
+      } satisfies Live<Conversation>,
+    },
   })
   const current = useQ<Conversation | null>([TABLES, 'one', id], () => sb.from('conversations').select(SELECT).eq('id', id!).maybeSingle(), {
     enabled: Boolean(id),
@@ -75,19 +128,30 @@ export default function Inbox() {
     if (id && unread > 0) run(sb.from('conversations').update({ unread: 0 }).eq('id', id))
   }, [id, unread])
 
-  const manyBots = (bots.data?.length ?? 0) > 1
 
   return (
     <div className="flex h-full min-w-0">
       <div className="flex w-[340px] shrink-0 flex-col border-r border-line">
         <header className="flex h-[76px] shrink-0 items-center justify-between pr-4 pl-6">
           <h1 className="text-[21px] font-medium tracking-[-0.03em]">Inbox</h1>
-          <Segmented value={tab} onChange={(t) => { setTab(t); setLimit(PAGE) }} options={TABS} />
+          <Segmented value={tab} onChange={(t) => view(() => setTab(t))} options={TABS} />
         </header>
-        <label className="mx-4 mb-2 flex h-10 shrink-0 items-center gap-2.5 rounded-xl border border-line bg-ink/[0.03] px-3.5 text-muted focus-within:border-line-strong">
-          <Search size={15} strokeWidth={1.8} />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" className="h-full min-w-0 flex-1 bg-transparent text-fg" />
-        </label>
+        <div className="mx-4 mb-2 flex shrink-0 items-center gap-2">
+          <label className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-line bg-ink/[0.03] px-3.5 text-muted focus-within:border-line-strong">
+            <Search size={15} strokeWidth={1.8} />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" className="h-full min-w-0 flex-1 bg-transparent text-fg" />
+          </label>
+          <ViewMenu
+            tab={tab}
+            sort={sort}
+            filters={filters}
+            onSort={(s) => view(() => setSort(s))}
+            onFilters={(f) => view(() => setFilters(f))}
+            showBots={manyBots}
+          />
+        </div>
+        {!searching && <ActiveFilters filters={filters} sort={sort} tab={tab} onFilters={(f) => view(() => setFilters(f))} onSort={(s) => view(() => setSort(s))} />}
+        {searching && (sort !== 'newest' || activeCount(filters, tab) > 0) && <div className="mx-5 mb-2 text-[12px] text-faint">Search looks at every chat, newest first</div>}
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
           {list.isLoading ? <Spinner /> : list.data?.map((c) => (
             <button
@@ -109,7 +173,13 @@ export default function Inbox() {
               </div>
             </button>
           ))}
-          {list.data?.length === 0 && <div className="px-3 py-10 text-center text-muted">No conversations</div>}
+          {list.data?.length === 0 && (
+            <div className="px-3 py-10 text-center text-muted">
+              {!searching && activeCount(filters, tab) > 0 ? (
+                <>No chats match these filters<br /><button onClick={() => view(() => setFilters(NO_FILTERS))} className="mt-2 text-[13px] text-fg underline-offset-4 hover:underline">Clear filters</button></>
+              ) : 'No conversations'}
+            </div>
+          )}
           {more && (
             <button
               onClick={() => setLimit((n) => n + PAGE)}
@@ -136,6 +206,112 @@ export default function Inbox() {
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+/** The sort and filter panel, opened from the button beside search. */
+function ViewMenu({ tab, sort, filters: f, onSort, onFilters, showBots }: {
+  tab: Tab; sort: Sort; filters: Filters; onSort: (s: Sort) => void; onFilters: (f: Filters) => void; showBots: boolean
+}) {
+  const { team } = useTeam()
+  const bots = useBots().data ?? []
+  const { tags, groupOf } = useTagBook()
+  const count = activeCount(f, tab) + (sort !== 'newest' ? 1 : 0)
+  const set = (patch: Partial<Filters>) => onFilters({ ...f, ...patch })
+
+  return (
+    <Menu
+      trigger={
+        <button
+          aria-label="Sort and filter"
+          className={cx('relative flex size-10 shrink-0 items-center justify-center rounded-xl border transition-colors', count ? 'border-line-strong bg-ink/[0.07] text-fg' : 'border-line bg-ink/[0.03] text-muted hover:text-fg')}
+        >
+          <SlidersHorizontal size={15} strokeWidth={1.8} />
+          {count > 0 && <span className="absolute -top-1.5 -right-1.5 flex size-[18px] items-center justify-center rounded-full bg-fg text-[10.5px] font-medium text-panel tabular-nums">{count}</span>}
+        </button>
+      }
+    >
+      {() => (
+        <div className="w-72 space-y-3.5 p-2.5">
+          <Field label="Sort">
+            <Segmented value={sort} onChange={onSort} options={SORTS} />
+          </Field>
+          <label className="flex cursor-pointer items-center justify-between">
+            <span className="text-[13.5px]">Unread only</span>
+            <Toggle on={f.unread} onChange={(unread) => set({ unread })} />
+          </label>
+          {tab !== 'mine' && (
+            <Field label="Assigned to">
+              <Select value={f.assignee} onChange={(e) => set({ assignee: e.target.value })} className="!h-9">
+                <option value="">Anyone</option>
+                <option value="none">Unassigned</option>
+                {team.filter((p) => p.role !== 'creator').map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </Select>
+            </Field>
+          )}
+          <Field label="Tag">
+            <Select value={f.tag} onChange={(e) => set({ tag: e.target.value })} className="!h-9">
+              <option value="">Any tag</option>
+              {tags.map((t) => <option key={t.id} value={t.id}>{groupOf(t) ? `${groupOf(t)!.name} · ${t.name}` : t.name}</option>)}
+            </Select>
+          </Field>
+          {showBots && (
+            <Field label="Bot">
+              <Select value={f.bot} onChange={(e) => set({ bot: e.target.value })} className="!h-9">
+                <option value="">Any bot</option>
+                {bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </Select>
+            </Field>
+          )}
+          {count > 0 && (
+            <button onClick={() => { onFilters(NO_FILTERS); onSort('newest') }} className="w-full pt-1 text-center text-[12.5px] text-muted transition-colors hover:text-fg">
+              Reset
+            </button>
+          )}
+        </div>
+      )}
+    </Menu>
+  )
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <div className="text-[12px] text-muted">{label}</div>
+      {children}
+    </div>
+  )
+}
+
+const activeCount = (f: Filters, tab: Tab) => [f.unread, tab !== 'mine' && f.assignee, f.tag, f.bot].filter(Boolean).length
+
+/** What is narrowing the list right now, each removable in one click, so chats never seem to go missing. */
+function ActiveFilters({ filters: f, sort, tab, onFilters, onSort }: { filters: Filters; sort: Sort; tab: Tab; onFilters: (f: Filters) => void; onSort: (s: Sort) => void }) {
+  const { byId: person } = useTeam()
+  const bots = useBots().data ?? []
+  const { byId: tag, groupOf } = useTagBook()
+  const chips: { key: string; label: ReactNode; clear: () => void }[] = []
+  if (sort !== 'newest') chips.push({ key: 'sort', label: sort === 'oldest' ? 'Oldest first' : 'Most unread first', clear: () => onSort('newest') })
+  if (f.unread) chips.push({ key: 'unread', label: 'Unread', clear: () => onFilters({ ...f, unread: false }) })
+  if (f.assignee && tab !== 'mine') chips.push({ key: 'who', label: f.assignee === 'none' ? 'Unassigned' : person(f.assignee)?.name ?? 'Teammate', clear: () => onFilters({ ...f, assignee: '' }) })
+  const t = f.tag ? tag(f.tag) : undefined
+  if (f.tag) chips.push({ key: 'tag', label: <><Swatch tone={t?.color ?? 'gray'} />{t ? (groupOf(t) ? `${groupOf(t)!.name} · ${t.name}` : t.name) : 'Tag'}</>, clear: () => onFilters({ ...f, tag: '' }) })
+  if (f.bot) chips.push({ key: 'bot', label: bots.find((b) => b.id === f.bot)?.name ?? 'Bot', clear: () => onFilters({ ...f, bot: '' }) })
+  if (!chips.length) return null
+  return (
+    <div className="mx-4 mb-2 flex flex-wrap gap-1.5">
+      {chips.map((c) => (
+        <button
+          key={c.key}
+          onClick={c.clear}
+          aria-label="Remove filter"
+          className="group inline-flex h-7 items-center gap-1.5 rounded-full border border-line-strong bg-ink/[0.05] pr-2 pl-2.5 text-[12px] transition-colors hover:bg-ink/[0.09]"
+        >
+          {c.label}
+          <X size={12} strokeWidth={2} className="text-muted group-hover:text-fg" />
+        </button>
+      ))}
     </div>
   )
 }

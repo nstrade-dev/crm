@@ -238,7 +238,7 @@ export function Stat({ label, value, hint }: { label: string; value: ReactNode; 
 
 // ── Overlays ────────────────────────────────────────────────
 
-function useEscape(onClose: () => void) {
+export function useEscape(onClose: () => void) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
