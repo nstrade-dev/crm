@@ -1,9 +1,10 @@
 import { db, must, onChange } from '../db.ts';
 import { handleInbound } from '../crm/inbound.ts';
-import type { BotRow, ConversationRow, MessageRow } from '../types.ts';
+import type { BotRow, MessageRow } from '../types.ts';
 import { errText, every, KeyedQueue, log, logError, safely } from '../util.ts';
 import { dispatchEvent } from '../workflows/registry.ts';
 import { TelegramBot, type Incoming } from './adapter.ts';
+import { flushOutbox } from './outbox.ts';
 
 interface Running {
   row: BotRow;
@@ -13,13 +14,8 @@ interface Running {
 
 const running = new Map<string, Running>();
 const perChat = new KeyedQueue();
-const perConversation = new KeyedQueue();
 const syncQueue = new KeyedQueue();
-const sending = new Set<string>();
-/** Sent to Telegram but not yet marked as sent in the database, so a database hiccup can never cause a double send. */
-const delivered = new Map<string, number>();
 const failed = new Map<string, { token: string; at: number }>();
-const OFFLINE_GRACE_MS = 2 * 60_000;
 const RETRY_AFTER_MS = 5 * 60_000;
 
 export function botById(botId: string | null): TelegramBot | null {
@@ -113,68 +109,6 @@ function requestSync(): Promise<void> {
   });
 }
 
-
-async function deliver(message: MessageRow) {
-  const fail = async (error: string) =>
-    void (await db.from('messages').update({ status: 'failed', error: error.slice(0, 500) }).eq('id', message.id).eq('status', 'pending'));
-
-  const markSent = async (telegramId: number) => {
-    delivered.set(message.id, telegramId);
-    must(await db.from('messages').update({ status: 'sent', telegram_message_id: telegramId, error: null }).eq('id', message.id));
-    delivered.delete(message.id);
-  };
-  const already = delivered.get(message.id);
-  if (already !== undefined) return markSent(already);
-
-  if (message.sender_type === 'system') {
-    await db.from('messages').update({ status: 'sent' }).eq('id', message.id);
-    return;
-  }
-  const conv = must(
-    await db.from('conversations').select('bot_id, chat_id, business_connection_id').eq('id', message.conversation_id).single(),
-  ) as Pick<ConversationRow, 'bot_id' | 'chat_id' | 'business_connection_id'>;
-  const tg = botById(conv.bot_id);
-  if (!tg) {
-    if (Date.now() - Date.parse(message.created_at) > OFFLINE_GRACE_MS) await fail('The bot is offline');
-    return;
-  }
-
-  let telegramId: number;
-  try {
-    const opts = { businessConnectionId: conv.business_connection_id ?? undefined, buttons: message.buttons ?? undefined };
-    if (message.media?.path) {
-      const file = await db.storage.from('chat').download(message.media.path);
-      if (file.error) throw new Error(`Attachment not found: ${file.error.message}`);
-      const data = Buffer.from(await file.data.arrayBuffer());
-      telegramId = await tg.sendMedia(conv.chat_id, { type: message.media.type, name: message.media.name, data }, message.text, opts);
-    } else if (message.text) {
-      const edited = message.edit_message_id && (await tg.editText(conv.chat_id, message.edit_message_id, message.text, opts));
-      telegramId = edited ? message.edit_message_id! : await tg.sendText(conv.chat_id, message.text, opts);
-    } else {
-      return fail('Nothing to send');
-    }
-    delivered.set(message.id, telegramId);
-  } catch (e) {
-    return fail(errText(e));
-  }
-  await markSent(telegramId);
-}
-
-/** Sends every message waiting in the outbox, in order within each conversation. */
-async function flushOutbox() {
-  const pending = must(
-    await db.from('messages').select('*').eq('status', 'pending').eq('direction', 'out').order('created_at').limit(100),
-  ) as MessageRow[];
-  for (const message of pending) {
-    if (sending.has(message.id)) continue;
-    sending.add(message.id);
-    perConversation
-      .run(message.conversation_id, () => deliver(message))
-      .catch((e) => logError('outbox', e))
-      .finally(() => sending.delete(message.id));
-  }
-}
-
 export async function syncBotProfile(botId: string) {
   // A bot that was added seconds ago may not have been started yet: pick up its token now.
   if (!botById(botId)) await syncQueue.run('sync', syncBots);
@@ -189,9 +123,9 @@ export async function syncBotProfile(botId: string) {
 export function startTelegram() {
   onChange('bots', '*', () => safely('bots', requestSync));
   onChange('messages', 'INSERT', (change) => {
-    if ((change.new as Partial<MessageRow>).status === 'pending') safely('outbox', flushOutbox);
+    if ((change.new as Partial<MessageRow>).status === 'pending') safely('outbox', () => flushOutbox(botById));
   });
-  const timers = [every('bots', 10_000, requestSync), every('outbox', 3_000, flushOutbox)];
+  const timers = [every('bots', 10_000, requestSync), every('outbox', 3_000, () => flushOutbox(botById))];
   return async () => {
     timers.forEach(clearInterval);
     await Promise.all([...running.keys()].map(stopBot));

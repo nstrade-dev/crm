@@ -1,0 +1,30 @@
+# Runs on every push: type checks, the automatic tests, and a build of the dashboard.
+# A red cross on GitHub means something broke; the log says which check and why.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type checks
+        run: npm run typecheck
+      - name: Automatic tests
+        run: npm test
+      - name: Build the dashboard
+        run: npm run build:web

@@ -31,7 +31,7 @@ function useSetting(key: string) {
 export default function Links() {
   const me = useMe()
   const links = useQ<TrackingLink[]>(['links'], () => sb.from('links').select().order('created_at', { ascending: false }))
-  const stats = useQ<LinkStats>(['link_clicks+conversations', 'stats', 30], () => sb.rpc('link_stats', { days: 30 }), { refetchInterval: 60_000 })
+  const stats = useQ<LinkStats>(['link_clicks+conversations', 'stats', 30], () => sb.rpc('link_stats', { days: 30 }), { refetchInterval: 60_000, meta: { live: {} } })
   const business = useSetting('tracking.business_username')
   const [editing, setEditing] = useState<Draft | null>(null)
 

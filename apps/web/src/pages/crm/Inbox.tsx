@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { useMe } from '@/lib/auth'
 import { run, sb, useQ } from '@/lib/data'
+import type { Live } from '@/lib/live'
 import type { Conversation } from '@/lib/types'
 import { cx, shortTime } from '@/lib/util'
 import { Avatar, Button, Empty, Segmented, Spinner } from '@/ui'
@@ -27,12 +28,22 @@ async function searchConversations(term: string) {
   return sb.from('conversations').select(SELECT).in('contact_id', (people.data ?? []).map((p) => p.id)).order('last_message_at', { ascending: false }).limit(50)
 }
 
-function listConversations(tab: Tab, me: string) {
-  const q = sb.from('conversations').select(SELECT).order('last_message_at', { ascending: false }).limit(100)
+const PAGE = 50
+
+function listConversations(tab: Tab, me: string, limit: number) {
+  const q = sb.from('conversations').select(SELECT).order('last_message_at', { ascending: false }).limit(limit)
   if (tab === 'closed') return q.eq('status', 'closed')
   if (tab === 'mine') return q.neq('status', 'closed').eq('assignee_id', me)
   return q.neq('status', 'closed')
 }
+
+/** Which chats each tab shows, so a live change can move a chat in or out of the list without reloading it. */
+const FITS: Record<Tab, (c: Conversation, me: string) => boolean> = {
+  open: (c) => c.status !== 'closed',
+  mine: (c, me) => c.status !== 'closed' && c.assignee_id === me,
+  closed: (c) => c.status === 'closed',
+}
+const newestFirst = (a: Conversation, b: Conversation) => Date.parse(b.last_message_at) - Date.parse(a.last_message_at)
 
 export default function Inbox() {
   const { id } = useParams()
@@ -41,11 +52,21 @@ export default function Inbox() {
   const [tab, setTab] = useState<Tab>('open')
   const [search, setSearch] = useState('')
   const [details, setDetails] = useState(true)
+  const [limit, setLimit] = useState(PAGE)
   const term = safeTerm(search)
 
   const bots = useBots()
-  const list = useQ<Conversation[]>([TABLES, 'list', tab, term], () => (term.length > 1 ? searchConversations(term) : listConversations(tab, me.id)))
-  const current = useQ<Conversation | null>([TABLES, 'one', id], () => sb.from('conversations').select(SELECT).eq('id', id!).maybeSingle(), { enabled: Boolean(id) })
+  const searching = term.length > 1
+  const list = useQ<Conversation[]>([TABLES, 'list', tab, term, limit], () => (searching ? searchConversations(term) : listConversations(tab, me.id, limit)), {
+    // While "Show more" loads, keep the chats already shown (but never show another tab's chats).
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === tab && prevQuery.queryKey[3] === term ? prev : undefined),
+    meta: { live: { belongs: (c: Conversation) => searching || FITS[tab](c, me.id), order: newestFirst } satisfies Live<Conversation> },
+  })
+  const current = useQ<Conversation | null>([TABLES, 'one', id], () => sb.from('conversations').select(SELECT).eq('id', id!).maybeSingle(), {
+    enabled: Boolean(id),
+    meta: { live: {} },
+  })
+  const more = !searching && (list.data?.length ?? 0) >= limit
   const conversation = id ? current.data ?? null : null
 
   // Opening a conversation (or receiving a message while it is open) marks it as read.
@@ -61,7 +82,7 @@ export default function Inbox() {
       <div className="flex w-[340px] shrink-0 flex-col border-r border-line">
         <header className="flex h-[76px] shrink-0 items-center justify-between pr-4 pl-6">
           <h1 className="text-[21px] font-medium tracking-[-0.03em]">Inbox</h1>
-          <Segmented value={tab} onChange={setTab} options={TABS} />
+          <Segmented value={tab} onChange={(t) => { setTab(t); setLimit(PAGE) }} options={TABS} />
         </header>
         <label className="mx-4 mb-2 flex h-10 shrink-0 items-center gap-2.5 rounded-xl border border-line bg-ink/[0.03] px-3.5 text-muted focus-within:border-line-strong">
           <Search size={15} strokeWidth={1.8} />
@@ -89,6 +110,15 @@ export default function Inbox() {
             </button>
           ))}
           {list.data?.length === 0 && <div className="px-3 py-10 text-center text-muted">No conversations</div>}
+          {more && (
+            <button
+              onClick={() => setLimit((n) => n + PAGE)}
+              disabled={list.isFetching}
+              className="mt-1 flex h-10 w-full items-center justify-center rounded-2xl text-[13px] text-muted transition-colors hover:bg-ink/[0.035] hover:text-fg disabled:opacity-50"
+            >
+              {list.isFetching ? 'Loading…' : 'Show more'}
+            </button>
+          )}
         </div>
       </div>
 

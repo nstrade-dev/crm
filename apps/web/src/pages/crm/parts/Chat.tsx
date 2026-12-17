@@ -1,7 +1,9 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowUp, Check, File as FileIcon, PanelRight, Paperclip, Sparkles, UserRound, X } from 'lucide-react'
+import { keepPreviousData } from '@tanstack/react-query'
 import { useMe, useTeam } from '@/lib/auth'
 import { run, runJob, sb, unwrap, useQ } from '@/lib/data'
+import type { Live } from '@/lib/live'
 import { toast } from '@/lib/toast'
 import type { AiMode, Conversation, Media, Message, Template } from '@/lib/types'
 import { cx, fullTime } from '@/lib/util'
@@ -11,16 +13,30 @@ import { contactName } from './shared'
 const AI_LABEL: Record<AiMode, string> = { off: 'Off', suggest: 'Suggest', auto: 'Auto' }
 const IMAGE_TYPES = ['image', 'photo', 'sticker']
 
+const PAGE = 50
+const oldestFirst = (a: Message, b: Message) => Date.parse(a.created_at) - Date.parse(b.created_at)
+
 export function Chat({ conversation: c, details, onToggleDetails }: { conversation: Conversation; details: boolean; onToggleDetails: () => void }) {
-  const messages = useQ<Message[]>(['messages', c.id], async () => {
-    const res = await sb.from('messages').select().eq('conversation_id', c.id).order('created_at', { ascending: false }).limit(200)
+  const [limit, setLimit] = useState(PAGE)
+  const messages = useQ<Message[]>(['messages', c.id, limit], async () => {
+    const res = await sb.from('messages').select().eq('conversation_id', c.id).order('created_at', { ascending: false }).limit(limit)
     return { data: res.data ? [...res.data].reverse() : null, error: res.error }
+  }, {
+    placeholderData: keepPreviousData,
+    // New messages and status changes ("sent", "failed") are added in place; the thread is never reloaded for them.
+    meta: { live: { belongs: (m: Message) => m.conversation_id === c.id, complete: true, order: oldestFirst } satisfies Live<Message> },
   })
+  const loaded = messages.data ?? []
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <Header conversation={c} details={details} onToggleDetails={onToggleDetails} />
-      {messages.isLoading ? <div className="flex-1"><Spinner /></div> : <Thread messages={messages.data ?? []} />}
+      {messages.isLoading ? <div className="flex-1"><Spinner /></div> : (
+        <Thread
+          messages={loaded}
+          earlier={loaded.length >= limit ? { loading: messages.isPlaceholderData, load: () => setLimit((n) => n + PAGE) } : undefined}
+        />
+      )}
       <Composer conversation={c} />
     </div>
   )
@@ -69,17 +85,37 @@ function Header({ conversation: c, details, onToggleDetails }: { conversation: C
   )
 }
 
-function Thread({ messages }: { messages: Message[] }) {
+function Thread({ messages, earlier }: { messages: Message[]; earlier?: { loading: boolean; load: () => void } }) {
   const { byId } = useTeam()
   const box = useRef<HTMLDivElement>(null)
+  const fromBottom = useRef<number | null>(null)
+  const first = messages[0]?.id
   const last = messages[messages.length - 1]?.id
 
   useLayoutEffect(() => {
     box.current?.scrollTo({ top: box.current.scrollHeight })
   }, [last])
 
+  // Older messages appear above: keep the ones being read exactly where they were.
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el || fromBottom.current === null) return
+    el.scrollTop = el.scrollHeight - fromBottom.current
+    fromBottom.current = null
+  }, [first])
+
+  function loadEarlier() {
+    if (box.current) fromBottom.current = box.current.scrollHeight - box.current.scrollTop
+    earlier?.load()
+  }
+
   return (
     <div ref={box} className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-6 py-5">
+      {earlier && (
+        <div className="flex justify-center pb-2">
+          <Button size="sm" variant="ghost" busy={earlier.loading} onClick={loadEarlier}>Load earlier messages</Button>
+        </div>
+      )}
       {messages.map((m, i) => {
         const day = new Date(m.created_at).toDateString()
         const newDay = i === 0 || new Date(messages[i - 1].created_at).toDateString() !== day

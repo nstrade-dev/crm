@@ -37,7 +37,7 @@ function SettingField({ label, k, placeholder, clean = (v) => v.trim(), hint }: 
 
 export default function Setup() {
   const secrets = useQ<string[]>(['secrets', 'keys'], () => sb.rpc('secret_keys'))
-  const stats = useQ<LinkStats>(['link_clicks+conversations', 'stats', 30], () => sb.rpc('link_stats', { days: 30 }))
+  const stats = useQ<LinkStats>(['link_clicks+conversations', 'stats', 30], () => sb.rpc('link_stats', { days: 30 }), { refetchInterval: 60_000, meta: { live: {} } })
   const { online } = useEngine()
   const hasToken = Boolean(secrets.data?.includes(CAPI_TOKEN))
   const [token, setToken] = useState('')

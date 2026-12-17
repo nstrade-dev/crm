@@ -55,7 +55,16 @@ Telegram open *Settings → Telegram Business → Chatbots* and connect it.
 npm run dev:web       # dashboard at http://localhost:5173
 npm run dev:engine    # engine with auto-restart
 npm run typecheck
+npm test              # the automatic tests (about 25 seconds)
+npm run check         # both: run this before pushing
 ```
+
+The tests in `tests/` run the real engine code against a real in-memory Postgres with every migration applied,
+so they check the actual database rules too. Telegram and Meta are replaced by stand-ins. GitHub runs the same checks
+on every push (`.github/workflows/checks.yml`); a red cross there means something broke.
+
+What they cover: tracking links and Meta reporting, who may see what, the chatbot menu, the outbox
+(nothing sent twice, failures explained) and the dashboard's live updates.
 
 Adding to it:
 
@@ -66,3 +75,4 @@ Adding to it:
 | an AI backend           | `apps/engine/src/ai/backends.ts`                                         |
 | a social platform       | `apps/engine/src/content/publishers/`                                    |
 | a screen                | `apps/web/src/pages/`, built from the pieces in `apps/web/src/ui.tsx`     |
+| a test                  | a `*.test.ts` file in `tests/` (helpers in `tests/support/db.ts`)         |

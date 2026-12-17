@@ -1,0 +1,4 @@
+{
+  "extends": "../apps/engine/tsconfig.json",
+  "include": ["."]
+}

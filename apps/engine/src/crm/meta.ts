@@ -92,7 +92,8 @@ function eventsFor(click: ClickRow) {
   return events;
 }
 
-async function drain() {
+/** Sends every click (and chat) still waiting to be reported to Meta. */
+export async function drain() {
   const rows = must(
     await db
       .from('link_clicks')

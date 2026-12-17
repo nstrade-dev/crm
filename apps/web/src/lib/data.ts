@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { QueryClient, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
 import { useEffect } from 'react'
+import { applyChange, REFETCH, SKIP, type DbChange, type Live } from './live'
 import type { EngineStatus, Job } from './types'
 import { toast } from './toast'
 
@@ -37,7 +38,8 @@ export async function run<T>(call: Result<T>): Promise<T | undefined> {
 /**
  * Read from the database and stay live.
  * The first key element names the tables this query depends on, joined with "+",
- * e.g. ['conversations+contacts', filter]. Any change to those tables refreshes the query.
+ * e.g. ['conversations+contacts', filter]. Any change to those tables refreshes the query, or patches it in place
+ * when the query passes `meta: { live }` (see live.ts).
  */
 export function useQ<T>(
   key: [string, ...unknown[]],
@@ -47,26 +49,35 @@ export function useQ<T>(
   return useQuery({ queryKey: key, queryFn: () => unwrap(fn()), ...options })
 }
 
-/** One realtime subscription for the whole app; refreshes any query that reads a changed table. */
+/**
+ * One realtime subscription for the whole app. Each change is applied to what is already loaded: queries that opt in
+ * (`meta: { live }`, see live.ts) are patched in place, the rest reload, a burst of changes folded into one reload.
+ */
 export function useLiveSync(enabled: boolean) {
   const qc = useQueryClient()
   useEffect(() => {
     if (!enabled) return
-    const pending = new Set<string>()
+    const stale = new Set<string>()
     let timer: ReturnType<typeof setTimeout> | undefined
     const flush = () => {
-      const tables = new Set(pending)
-      pending.clear()
+      const hashes = new Set(stale)
+      stale.clear()
       timer = undefined
-      qc.invalidateQueries({
-        predicate: (q) => typeof q.queryKey[0] === 'string' && q.queryKey[0].split('+').some((t) => tables.has(t)),
-      })
+      qc.invalidateQueries({ predicate: (q) => hashes.has(q.queryHash) })
     }
     const channel = sb
       .channel('db')
       .on('postgres_changes', { event: '*', schema: 'public' }, (change) => {
-        pending.add(change.table)
-        timer ??= setTimeout(flush, 120)
+        for (const query of qc.getQueryCache().getAll()) {
+          const outcome = applyChange(query.queryKey, query.state.data, query.meta?.live as Live | undefined, change as unknown as DbChange)
+          if (outcome === SKIP) continue
+          if (outcome === REFETCH) {
+            stale.add(query.queryHash)
+            timer ??= setTimeout(flush, 120)
+          } else {
+            qc.setQueryData(query.queryKey, outcome.data)
+          }
+        }
       })
       .subscribe()
     return () => {

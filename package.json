@@ -9,7 +9,13 @@
     "build:web": "npm run build -w apps/web",
     "dev:engine": "npm run dev -w apps/engine",
     "start:engine": "npm run start -w apps/engine",
-    "typecheck": "npm run typecheck -w apps/web && npm run typecheck -w apps/engine",
-    "deploy:web": "npm run deploy -w apps/web"
+    "typecheck": "npm run typecheck -w apps/web && npm run typecheck -w apps/engine && tsc --noEmit -p tests",
+    "deploy:web": "npm run deploy -w apps/web",
+    "test": "node --import tsx --experimental-test-module-mocks --test --test-reporter=spec tests/*.test.ts",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "tsx": "^4.23.16"
   }
 }

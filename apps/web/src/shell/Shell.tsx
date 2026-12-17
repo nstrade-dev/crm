@@ -8,7 +8,8 @@ import { BRAND } from '@/lib/brand'
 import { sb, useEngine, useLiveSync, useQ } from '@/lib/data'
 import { setTheme, useTheme } from '@/lib/theme'
 import { useToasts } from '@/lib/toast'
-import type { Contact, Project } from '@/lib/types'
+import type { Live } from '@/lib/live'
+import type { Contact, Conversation, Project } from '@/lib/types'
 import { cx } from '@/lib/util'
 import { Avatar, Dot, Kbd, Menu, MenuItem } from '@/ui'
 
@@ -102,8 +103,10 @@ export function Shell() {
   }, [here])
   const area = here ?? areas.find((a) => a.id === last)?.id ?? areas[0].id
 
-  const unread = useQ<{ unread: number }[]>(['conversations', 'unread'], () => sb.from('conversations').select('unread').gt('unread', 0).neq('status', 'closed'), {
+  type Unread = Pick<Conversation, 'id' | 'unread' | 'status'>
+  const unread = useQ<Unread[]>(['conversations', 'unread'], () => sb.from('conversations').select('id, unread, status').gt('unread', 0).neq('status', 'closed'), {
     enabled: can.crm(me.role),
+    meta: { live: { belongs: (c: Unread) => c.unread > 0 && c.status !== 'closed', complete: true } satisfies Live<Unread> },
   })
   const brands = useQ<Pick<Project, 'id' | 'slug' | 'name' | 'design'>[]>(
     ['projects', 'nav'],

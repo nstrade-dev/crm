@@ -24,6 +24,8 @@ export default function Analytics() {
   const stats = useQ<LinkStats>(['link_clicks+conversations', 'stats', range], () => sb.rpc('link_stats', { days: Number(range) }), {
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
+    // Stats change with a new click (checked every minute) or a new chat; an update to an existing chat changes nothing here.
+    meta: { live: {} },
   })
   const links = useQ<TrackingLink[]>(['links'], () => sb.from('links').select().order('created_at', { ascending: false }))
   const s = stats.data
