@@ -58,9 +58,37 @@ async function matches(trigger: Trigger, text: string, conversationId: string): 
 export async function tagContact(contactId: string, tagName: string) {
   const name = tagName.trim();
   if (!name) return;
-  must(await db.from('tags').upsert({ name }, { onConflict: 'name', ignoreDuplicates: true }));
-  const tag = must(await db.from('tags').select('id').eq('name', name).single()) as { id: string };
-  must(await db.from('contact_tags').upsert({ contact_id: contactId, tag_id: tag.id }, { ignoreDuplicates: true }));
+  // "Group: value" picks a tag inside a group (e.g. "Source: Instagram"); a plain name is a tag outside any group.
+  const split = /^([^:]+):\s*(.+)$/.exec(name);
+  const tagId = split ? await groupedTag(split[1]!.trim(), split[2]!.trim()) : await plainTag(name);
+  if (!tagId) return;
+  must(await db.from('contact_tags').upsert({ contact_id: contactId, tag_id: tagId }, { ignoreDuplicates: true }));
+}
+
+const sameName = (rows: { id: string; name: string }[], name: string) => rows.find((r) => r.name.toLowerCase() === name.toLowerCase());
+
+async function plainTag(name: string): Promise<string> {
+  const rows = must(await db.from('tags').select('id, name').is('group_id', null)) as { id: string; name: string }[];
+  const found = sameName(rows, name);
+  if (found) return found.id;
+  const created = await db.from('tags').insert({ name }).select('id').single();
+  if (!created.error) return (created.data as { id: string }).id;
+  // Another message created it at the same moment.
+  const again = sameName(must(await db.from('tags').select('id, name').is('group_id', null)) as { id: string; name: string }[], name);
+  if (!again) throw new Error(created.error.message);
+  return again.id;
+}
+
+/** A tag in a group that already exists. Groups are made in the dashboard, so an unknown group is skipped. */
+async function groupedTag(group: string, name: string): Promise<string | null> {
+  const groups = must(await db.from('tag_groups').select('id, name')) as { id: string; name: string }[];
+  const g = sameName(groups, group);
+  if (!g) return plainTag(`${group}: ${name}`);
+  const rows = must(await db.from('tags').select('id, name').eq('group_id', g.id)) as { id: string; name: string }[];
+  const found = sameName(rows, name);
+  if (found) return found.id;
+  const created = must(await db.from('tags').insert({ name, group_id: g.id }).select('id').single()) as { id: string };
+  return created.id;
 }
 
 async function runStep(step: Step, conv: ConversationRow, contact: ContactRow) {

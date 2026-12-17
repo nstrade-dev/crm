@@ -9,6 +9,8 @@ import { Button, Spinner } from './ui'
 const Inbox = lazy(() => import('./pages/crm/Inbox'))
 const Contacts = lazy(() => import('./pages/crm/Contacts'))
 const Tickets = lazy(() => import('./pages/crm/Tickets'))
+const Calendar = lazy(() => import('./pages/crm/Calendar'))
+const Day = lazy(() => import('./pages/crm/Day'))
 const Automation = lazy(() => import('./pages/crm/Automation'))
 const Knowledge = lazy(() => import('./pages/crm/Knowledge'))
 const Bots = lazy(() => import('./pages/crm/Bots'))
@@ -16,6 +18,7 @@ const Analytics = lazy(() => import('./pages/crm/Analytics'))
 const Links = lazy(() => import('./pages/tracking/Links'))
 const TrackingAnalytics = lazy(() => import('./pages/tracking/Analytics'))
 const TrackingSetup = lazy(() => import('./pages/tracking/Setup'))
+const Sources = lazy(() => import('./pages/tracking/Sources'))
 const Projects = lazy(() => import('./pages/content/Projects'))
 const AllInsights = lazy(() => import('./pages/content/AllInsights'))
 const Studio = lazy(() => import('./pages/content/Studio'))
@@ -51,11 +54,14 @@ export function App() {
               <Route path="inbox/:id?" element={<Inbox />} />
               <Route path="contacts" element={<Contacts />} />
               <Route path="tickets" element={<Tickets />} />
+              <Route path="calendar" element={<Calendar />} />
+              <Route path="calendar/:day" element={<Day />} />
               <Route path="automation" element={<Automation />} />
               <Route path="knowledge" element={<Knowledge />} />
               <Route path="bots" element={<Bots />} />
               <Route path="analytics" element={<Analytics />} />
               <Route path="tracking" element={<Links />} />
+              <Route path="tracking/sources" element={<Sources />} />
               <Route path="tracking/analytics" element={<TrackingAnalytics />} />
               {admin && <Route path="tracking/setup" element={<TrackingSetup />} />}
             </>

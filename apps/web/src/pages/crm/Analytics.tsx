@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { keepPreviousData } from '@tanstack/react-query'
 import { sb, useQ } from '@/lib/data'
 import type { CrmStats } from '@/lib/types'
 import { compact, cx, duration } from '@/lib/util'
 import { Avatar, Card, Page, Segmented, Spinner, Stat } from '@/ui'
+import DailyReport, { DayPicker, useReportDay } from './DailyReport'
 import { MessagesChart } from './parts/MessagesChart'
 
 type Range = '7' | '14' | '30'
@@ -13,7 +15,30 @@ const RANGES: { value: Range; label: string }[] = [
   { value: '30', label: '30 days' },
 ]
 
+type Tab = 'overview' | 'daily'
+const TABS: { value: Tab; label: string }[] = [
+  { value: 'overview', label: 'Overview' },
+  { value: 'daily', label: 'Daily report' },
+]
+
 export default function Analytics() {
+  const [params, setParams] = useSearchParams()
+  const tab: Tab = params.get('tab') === 'daily' ? 'daily' : 'overview'
+  const setTab = (t: Tab) => setParams(t === 'daily' ? { tab: t } : {}, { replace: true })
+  const daily = useReportDay()
+  const tabs = <div className="ml-2"><Segmented value={tab} onChange={setTab} options={TABS} /></div>
+
+  if (tab === 'daily') {
+    return (
+      <Page title="Analytics" tabs={tabs} actions={<DayPicker day={daily.day} onChange={daily.setDay} max={daily.today} />}>
+        <DailyReport day={daily.day} tz={daily.tz} />
+      </Page>
+    )
+  }
+  return <Overview tabs={tabs} />
+}
+
+function Overview({ tabs }: { tabs: ReactNode }) {
   const [range, setRange] = useState<Range>('14')
   // Keyed without a table name on purpose: recomputing on every single message would be wasteful.
   const stats = useQ<CrmStats>(['crm_stats', range], () => sb.rpc('crm_stats', { days: Number(range) }), {
@@ -24,7 +49,7 @@ export default function Analytics() {
   const busiest = Math.max(1, ...(s?.agents ?? []).map((a) => a.sent))
 
   return (
-    <Page title="Analytics" actions={<Segmented value={range} onChange={setRange} options={RANGES} />}>
+    <Page title="Analytics" tabs={tabs} actions={<Segmented value={range} onChange={setRange} options={RANGES} />}>
       {!s?.days ? <Spinner /> : (
         <div className={cx('space-y-4 transition-opacity', stats.isPlaceholderData && 'opacity-50')}>
           <div className="grid grid-cols-3 gap-4 2xl:grid-cols-6">

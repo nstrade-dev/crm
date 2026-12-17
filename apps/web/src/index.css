@@ -24,6 +24,12 @@
   --color-warn: #e0b354;
   --color-bad: #ee7b6c;
   --color-info: #7fb2f0;
+  /* Extra label colours for tags, tuned to sit quietly next to the ones above. */
+  --color-tag-orange: #eb9a5f;
+  --color-tag-teal: #5ccbbd;
+  --color-tag-indigo: #9b9df2;
+  --color-tag-purple: #c39af0;
+  --color-tag-pink: #ec8fbd;
 
   --radius-panel: 28px;
 }
@@ -49,6 +55,11 @@
   --color-warn: #e0b354;
   --color-bad: #ee7b6c;
   --color-info: #7fb2f0;
+  --color-tag-orange: #eb9a5f;
+  --color-tag-teal: #5ccbbd;
+  --color-tag-indigo: #9b9df2;
+  --color-tag-purple: #c39af0;
+  --color-tag-pink: #ec8fbd;
 }
 
 [data-theme='light'] {
@@ -71,6 +82,11 @@
   --color-warn: #a4680f;
   --color-bad: #cc4132;
   --color-info: #2a6bd1;
+  --color-tag-orange: #b45f1f;
+  --color-tag-teal: #17837a;
+  --color-tag-indigo: #4f52c6;
+  --color-tag-purple: #8447bf;
+  --color-tag-pink: #bb3f7f;
 }
 
 @layer base {

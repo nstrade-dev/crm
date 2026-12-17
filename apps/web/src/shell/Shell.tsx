@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
-  BarChart3, BookOpen, Bot, Link2, Radar, SlidersHorizontal, Clapperboard, Inbox, LayoutGrid, MessagesSquare, LogOut, Moon, Search, Settings, Sun, Ticket, TrendingUp, UserRound, Users, Workflow, Zap, type LucideIcon,
+  BarChart3, BookOpen, Bot, CalendarDays, Signpost, Link2, Radar, SlidersHorizontal, Clapperboard, Inbox, LayoutGrid, MessagesSquare, LogOut, Moon, Search, Settings, Sun, Ticket, TrendingUp, UserRound, Users, Workflow, Zap, type LucideIcon,
 } from 'lucide-react'
 import { can, useMe } from '@/lib/auth'
 import { BRAND } from '@/lib/brand'
@@ -28,6 +28,7 @@ const CRM_NAV: NavItem[][] = [
   [
     { to: '/inbox', label: 'Inbox', icon: Inbox },
     { to: '/contacts', label: 'Contacts', icon: Users },
+    { to: '/calendar', label: 'Calendar', icon: CalendarDays },
     { to: '/tickets', label: 'Tickets', icon: Ticket },
   ],
   [
@@ -39,6 +40,7 @@ const CRM_NAV: NavItem[][] = [
 ]
 const TRACKING_NAV: NavItem[] = [
   { to: '/tracking', label: 'Links', icon: Link2, end: true },
+  { to: '/tracking/sources', label: 'Sources', icon: Signpost },
   { to: '/tracking/analytics', label: 'Analytics', icon: BarChart3 },
 ]
 const TRACKING_SETUP: NavItem = { to: '/tracking/setup', label: 'Setup', icon: SlidersHorizontal }

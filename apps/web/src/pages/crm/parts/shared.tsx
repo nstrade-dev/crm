@@ -4,9 +4,10 @@ import { useTeam } from '@/lib/auth'
 import { run, sb, unwrap, useQ } from '@/lib/data'
 import type { Bot, Contact, ContactNote, Folder, Tag } from '@/lib/types'
 import { fullTime } from '@/lib/util'
-import { Button, Confirm, Input, Menu, MenuItem, Pill, Select } from '@/ui'
+import { Button, Confirm, Input, Menu, MenuItem, Select } from '@/ui'
+import { TagChoices, TagPill, useTagBook } from './tags'
 
-export const CONTACT_TABLES = 'contacts+contact_tags+tags'
+export const CONTACT_TABLES = 'contacts+contact_tags+tags+tag_groups'
 
 export function contactName(c?: Pick<Contact, 'name' | 'username'> | null): string {
   return c?.name || (c?.username ? `@${c.username}` : 'Unknown')
@@ -15,7 +16,7 @@ export function contactName(c?: Pick<Contact, 'name' | 'username'> | null): stri
 /** Strip characters that would break a PostgREST `or(...)` filter. */
 export const safeTerm = (term: string) => term.trim().replace(/[%,()\\]/g, '')
 
-export const useTags = () => useQ<Tag[]>(['tags'], () => sb.from('tags').select().order('name')).data ?? []
+export { useAllTags as useTags } from './tags'
 export const useFolders = () => useQ<Folder[]>(['folders'], () => sb.from('folders').select().order('position').order('name')).data ?? []
 export const useBots = () => useQ<Bot[]>(['bots'], () => sb.from('bots').select().order('created_at'))
 
@@ -87,18 +88,17 @@ export function useAutosave<T>(initial: T, save: (value: T) => unknown, delay = 
   return [value, setValue, flush] as const
 }
 
-/** The tags on a contact: remove with ×, add from the list or type a new one. */
+/** The tags on a contact: remove with ×, add from the grouped list or type a new one. */
 export function TagEditor({ contact }: { contact: Contact }) {
-  const all = useTags()
+  const { tags, groupOf } = useTagBook()
   const [name, setName] = useState('')
-  const mine = contact.tags ?? []
-  const rest = all.filter((t) => !mine.some((m) => m.id === t.id) && t.name.toLowerCase().includes(name.trim().toLowerCase()))
+  const mine = (contact.tags ?? []).map((t) => tags.find((x) => x.id === t.id) ?? t)
 
   const attach = (tagId: string) => run(sb.from('contact_tags').insert({ contact_id: contact.id, tag_id: tagId }))
   async function create(close: () => void) {
     const label = name.trim()
     if (!label) return
-    const existing = all.find((t) => t.name.toLowerCase() === label.toLowerCase())
+    const existing = tags.find((t) => !t.group_id && t.name.toLowerCase() === label.toLowerCase())
     const tag = existing ?? (await run<Tag>(sb.from('tags').insert({ name: label }).select().single()))
     if (tag && !mine.some((m) => m.id === tag.id)) await attach(tag.id)
     setName('')
@@ -108,13 +108,13 @@ export function TagEditor({ contact }: { contact: Contact }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {mine.map((t) => (
-        <Pill key={t.id} tone={t.color} onRemove={() => run(sb.from('contact_tags').delete().eq('contact_id', contact.id).eq('tag_id', t.id))}>{t.name}</Pill>
+        <TagPill key={t.id} tag={t} group={groupOf(t)} onRemove={() => run(sb.from('contact_tags').delete().eq('contact_id', contact.id).eq('tag_id', t.id))} />
       ))}
       <Menu align="left" trigger={<Button variant="ghost" size="sm" icon={Plus} aria-label="Add tag" />}>
         {(close) => (
-          <div className="w-52">
-            <Input autoFocus placeholder="Tag" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={onEnter(() => create(close))} className="mb-1 !h-9" />
-            {rest.map((t) => <MenuItem key={t.id} onClick={() => { attach(t.id); close() }}><Pill tone={t.color}>{t.name}</Pill></MenuItem>)}
+          <div className="w-56">
+            <Input autoFocus placeholder="Find or create a tag" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={onEnter(() => create(close))} className="mb-1 !h-9" />
+            <TagChoices canCreate query={name} exclude={mine.map((m) => m.id)} onPick={(t) => { attach(t.id); setName(''); close() }} />
           </div>
         )}
       </Menu>

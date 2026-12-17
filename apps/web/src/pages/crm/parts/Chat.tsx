@@ -1,14 +1,15 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { ArrowUp, Check, File as FileIcon, PanelRight, Paperclip, Sparkles, UserRound, X } from 'lucide-react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { ArrowUp, Check, CircleCheck, File as FileIcon, PanelRight, Paperclip, RotateCcw, Sparkles, UserRound, X, type LucideIcon } from 'lucide-react'
 import { keepPreviousData } from '@tanstack/react-query'
 import { useMe, useTeam } from '@/lib/auth'
 import { run, runJob, sb, unwrap, useQ } from '@/lib/data'
 import type { Live } from '@/lib/live'
 import { toast } from '@/lib/toast'
-import type { AiMode, Conversation, Media, Message, Template } from '@/lib/types'
+import type { AiMode, ChatMark, Conversation, Media, Message, Template } from '@/lib/types'
 import { cx, fullTime } from '@/lib/util'
-import { Avatar, Button, Menu, MenuItem, Spinner } from '@/ui'
+import { Avatar, Button, ContextMenu, Menu, MenuDivider, MenuItem, MenuLabel, Spinner } from '@/ui'
 import { contactName } from './shared'
+import { Swatch, TagPill, useTagBook } from './tags'
 
 const AI_LABEL: Record<AiMode, string> = { off: 'Off', suggest: 'Suggest', auto: 'Auto' }
 const IMAGE_TYPES = ['image', 'photo', 'sticker']
@@ -27,13 +28,17 @@ export function Chat({ conversation: c, details, onToggleDetails }: { conversati
     meta: { live: { belongs: (m: Message) => m.conversation_id === c.id, complete: true, order: oldestFirst } satisfies Live<Message> },
   })
   const loaded = messages.data ?? []
+  const marks = useMarks(c.id)
+  const lastMessage = loaded.findLast((m) => m.sender_type !== 'system')
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <Header conversation={c} details={details} onToggleDetails={onToggleDetails} />
+      <Header conversation={c} details={details} onToggleDetails={onToggleDetails} lastMessage={lastMessage} marks={marks} />
       {messages.isLoading ? <div className="flex-1"><Spinner /></div> : (
         <Thread
+          conversationId={c.id}
           messages={loaded}
+          marks={marks}
           earlier={loaded.length >= limit ? { loading: messages.isPlaceholderData, load: () => setLimit((n) => n + PAGE) } : undefined}
         />
       )}
@@ -42,11 +47,25 @@ export function Chat({ conversation: c, details, onToggleDetails }: { conversati
   )
 }
 
-function Header({ conversation: c, details, onToggleDetails }: { conversation: Conversation; details: boolean; onToggleDetails: () => void }) {
+function Header({ conversation: c, details, onToggleDetails, lastMessage, marks }: {
+  conversation: Conversation; details: boolean; onToggleDetails: () => void; lastMessage?: Message; marks: ChatMark[]
+}) {
   const { team, byId } = useTeam()
   const update = (patch: Partial<Conversation>) => run(sb.from('conversations').update(patch).eq('id', c.id))
   const botMode = c.bot?.ai_mode ?? 'off'
   const closed = c.status === 'closed'
+
+  /** Closing marks the latest message, so reports know exactly where the topic ended. Reopening undoes that mark. */
+  async function toggleClosed() {
+    if (closed) {
+      const lastClose = marks.filter((k) => k.kind === 'close').at(-1)
+      if (lastClose) await run(sb.from('chat_marks').delete().eq('id', lastClose.id))
+      return update({ status: 'open' })
+    }
+    if (!lastMessage) return update({ status: 'closed' })
+    if (marks.some((k) => k.kind === 'close' && k.message_id === lastMessage.id)) return update({ status: 'closed' })
+    await run(sb.from('chat_marks').insert({ conversation_id: c.id, message_id: lastMessage.id, kind: 'close' }))
+  }
 
   return (
     <header className="flex h-[76px] shrink-0 items-center gap-2 border-b border-line pr-4 pl-6">
@@ -79,14 +98,26 @@ function Header({ conversation: c, details, onToggleDetails }: { conversation: C
         )}
       </Menu>
 
-      <Button icon={closed ? undefined : Check} onClick={() => update({ status: closed ? 'open' : 'closed' })}>{closed ? 'Reopen' : 'Close'}</Button>
+      <Button icon={closed ? undefined : Check} onClick={toggleClosed}>{closed ? 'Reopen' : 'Close'}</Button>
       <Button variant="ghost" icon={PanelRight} aria-label="Details" aria-pressed={details} onClick={onToggleDetails} className={cx(details && '!text-fg')} />
     </header>
   )
 }
 
-function Thread({ messages, earlier }: { messages: Message[]; earlier?: { loading: boolean; load: () => void } }) {
+/** The marks in one chat, kept live. */
+export function useMarks(conversationId: string): ChatMark[] {
+  return useQ<ChatMark[]>(['chat_marks', conversationId], () => sb.from('chat_marks').select().eq('conversation_id', conversationId).order('created_at'), {
+    meta: { live: { belongs: (k: ChatMark) => k.conversation_id === conversationId, complete: true } satisfies Live<ChatMark> },
+  }).data ?? []
+}
+
+/** The messages of a chat. Right-click a message to mark it, unless `readOnly`. */
+export function Thread({ conversationId, messages, marks = [], earlier, readOnly }: {
+  conversationId: string; messages: Message[]; marks?: ChatMark[]; earlier?: { loading: boolean; load: () => void }; readOnly?: boolean
+}) {
   const { byId } = useTeam()
+  const [menu, setMenu] = useState<{ x: number; y: number; message: Message } | null>(null)
+  const closeMenu = useCallback(() => setMenu(null), [])
   const box = useRef<HTMLDivElement>(null)
   const fromBottom = useRef<number | null>(null)
   const first = messages[0]?.id
@@ -117,6 +148,7 @@ function Thread({ messages, earlier }: { messages: Message[]; earlier?: { loadin
         </div>
       )}
       {messages.map((m, i) => {
+        const own = marks.filter((k) => k.message_id === m.id)
         const day = new Date(m.created_at).toDateString()
         const newDay = i === 0 || new Date(messages[i - 1].created_at).toDateString() !== day
         return (
@@ -126,17 +158,87 @@ function Thread({ messages, earlier }: { messages: Message[]; earlier?: { loadin
                 {new Date(m.created_at).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}
               </div>
             )}
+            {own.filter((k) => k.kind === 'reopen').map((k) => <Divider key={k.id} icon={RotateCcw} mark={k}>New topic</Divider>)}
             {m.sender_type === 'system'
               ? <div className="py-1 text-center text-[12.5px] text-muted">{m.text}</div>
-              : <Bubble message={m} author={byId(m.sender_id)?.name} />}
+              : (
+                <Bubble
+                  message={m}
+                  author={byId(m.sender_id)?.name}
+                  tagMarks={own.filter((k) => k.kind === 'tag')}
+                  marked={Boolean(menu && menu.message.id === m.id)}
+                  onContextMenu={readOnly ? undefined : (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, message: m }) }}
+                />
+              )}
+            {own.filter((k) => k.kind === 'close').map((k) => <Divider key={k.id} icon={CircleCheck} mark={k}>Closed</Divider>)}
           </Fragment>
         )
       })}
+      {menu && <MarkMenu x={menu.x} y={menu.y} conversationId={conversationId} message={menu.message} marks={marks} onClose={closeMenu} />}
     </div>
   )
 }
 
-function Bubble({ message: m, author }: { message: Message; author?: string }) {
+/** A line across the thread where a topic was closed or a new one started. */
+function Divider({ icon: Icon, mark, children }: { icon: LucideIcon; mark: ChatMark; children: string }) {
+  const { byId } = useTeam()
+  const who = byId(mark.created_by)?.name.split(' ')[0]
+  return (
+    <div className="flex items-center gap-3 py-2.5 text-[12px] text-muted" title={fullTime(mark.created_at)}>
+      <span className="h-px flex-1 bg-line" />
+      <span className="flex items-center gap-1.5">
+        <Icon size={13} strokeWidth={1.8} />
+        {children}{who && <span className="text-faint">· {who}</span>}
+      </span>
+      <span className="h-px flex-1 bg-line" />
+    </div>
+  )
+}
+
+/** Right-click on a message: end the topic here, start a new one here, or mark a stage (NDA, Interest …). */
+function MarkMenu({ x, y, conversationId, message, marks, onClose }: { x: number; y: number; conversationId: string; message: Message; marks: ChatMark[]; onClose: () => void }) {
+  const { tags, groups } = useTagBook()
+  const stageGroups = groups.filter((g) => g.on_messages)
+  const own = marks.filter((k) => k.message_id === message.id)
+  const existing = (kind: ChatMark['kind'], tagId: string | null = null) => own.find((k) => k.kind === kind && k.tag_id === tagId)
+
+  async function toggle(kind: ChatMark['kind'], tagId: string | null = null) {
+    onClose()
+    const found = existing(kind, tagId)
+    if (found) await run(sb.from('chat_marks').delete().eq('id', found.id))
+    else await run(sb.from('chat_marks').insert({ conversation_id: conversationId, message_id: message.id, kind, tag_id: tagId }))
+  }
+  const check = (on: unknown) => <Check size={14} strokeWidth={2} className={cx('ml-auto', !on && 'invisible')} />
+
+  return (
+    <ContextMenu x={x} y={y} onClose={onClose}>
+      <MenuItem icon={CircleCheck} onClick={() => toggle('close')}>Close here{check(existing('close'))}</MenuItem>
+      <MenuItem icon={RotateCcw} onClick={() => toggle('reopen')}>Reopen here{check(existing('reopen'))}</MenuItem>
+      {stageGroups.map((g) => {
+        const own = tags.filter((t) => t.group_id === g.id)
+        if (!own.length) return null
+        return (
+          <Fragment key={g.id}>
+            <MenuDivider />
+            {stageGroups.length > 1 && <MenuLabel>{g.name}</MenuLabel>}
+            {own.map((t) => (
+              <MenuItem key={t.id} onClick={() => toggle('tag', t.id)}>
+                <span className="flex w-[15px] justify-center"><Swatch tone={t.color} /></span>
+                {t.name}{check(existing('tag', t.id))}
+              </MenuItem>
+            ))}
+          </Fragment>
+        )
+      })}
+    </ContextMenu>
+  )
+}
+
+function Bubble({ message: m, author, tagMarks = [], marked, onContextMenu }: {
+  message: Message; author?: string; tagMarks?: ChatMark[]; marked?: boolean; onContextMenu?: (e: MouseEvent) => void
+}) {
+  const { byId: tagById, groupOf } = useTagBook()
+  const { byId } = useTeam()
   const out = m.direction === 'out'
   const by = m.sender_type === 'ai' ? 'AI' : m.sender_type === 'bot' ? 'Bot' : null
   const retry = () => run(sb.from('messages').update({ status: 'pending', error: null }).eq('id', m.id))
@@ -145,10 +247,12 @@ function Bubble({ message: m, author }: { message: Message; author?: string }) {
     <div className={cx('flex flex-col', out ? 'items-end' : 'items-start')}>
       <div
         title={[author, fullTime(m.created_at)].filter(Boolean).join(' · ')}
+        onContextMenu={onContextMenu}
         className={cx(
-          'max-w-[min(560px,78%)] rounded-[20px] px-4 py-2.5 leading-relaxed break-words whitespace-pre-wrap',
+          'max-w-[min(560px,78%)] rounded-[20px] px-4 py-2.5 leading-relaxed break-words whitespace-pre-wrap transition-shadow',
           out ? 'rounded-br-md bg-ink/[0.13]' : 'rounded-bl-md bg-ink/[0.07]',
           m.status === 'pending' && 'opacity-60',
+          marked && 'ring-1 ring-line-strong',
         )}
       >
         {m.media && <Attachment media={m.media} spaced={Boolean(m.text)} />}
@@ -159,6 +263,20 @@ function Bubble({ message: m, author }: { message: Message; author?: string }) {
           {m.buttons.flat().map((b, i) => <span key={i} className="rounded-full border border-line px-3 py-1 text-[12.5px] text-muted">{b.text}</span>)}
         </div>
       ) : null}
+      {tagMarks.length > 0 && (
+        <div className="mt-1 flex flex-wrap gap-1">
+          {tagMarks.map((k) => {
+            const tag = tagById(k.tag_id ?? '')
+            if (!tag) return null
+            const who = byId(k.created_by)?.name
+            return (
+              <span key={k.id} title={[who && `Marked by ${who}`, fullTime(k.created_at)].filter(Boolean).join(' · ')}>
+                <TagPill tag={tag} group={groupOf(tag)} className="!h-[22px] !px-2 !text-[11.5px]" />
+              </span>
+            )
+          })}
+        </div>
+      )}
       {m.status === 'failed' ? (
         <div className="mt-1 flex items-center gap-1.5 px-1 text-[12px] text-bad">
           {m.error || 'Not sent'}

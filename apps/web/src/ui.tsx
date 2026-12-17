@@ -142,15 +142,46 @@ export function Segmented<T extends string>({ value, onChange, options }: { valu
 
 // ── Small display pieces ────────────────────────────────────
 
+// Label colours. Every one has a dark and a light version (index.css), so any pick stays on-brand in both themes.
 const tones = {
   gray: 'bg-ink/[0.08] text-fg/90',
-  green: 'bg-ok/[0.13] text-ok',
-  amber: 'bg-warn/[0.13] text-warn',
   red: 'bg-bad/[0.13] text-bad',
+  orange: 'bg-tag-orange/[0.13] text-tag-orange',
+  amber: 'bg-warn/[0.13] text-warn',
+  green: 'bg-ok/[0.13] text-ok',
+  teal: 'bg-tag-teal/[0.13] text-tag-teal',
   blue: 'bg-info/[0.13] text-info',
+  indigo: 'bg-tag-indigo/[0.14] text-tag-indigo',
+  purple: 'bg-tag-purple/[0.13] text-tag-purple',
+  pink: 'bg-tag-pink/[0.13] text-tag-pink',
 } as const
 export type Tone = keyof typeof tones
 export const TONES = Object.keys(tones) as Tone[]
+/** The solid colour of each tone, for small dots and swatches. */
+export const SWATCH: Record<Tone, string> = {
+  gray: 'bg-ink/40', red: 'bg-bad', orange: 'bg-tag-orange', amber: 'bg-warn', green: 'bg-ok',
+  teal: 'bg-tag-teal', blue: 'bg-info', indigo: 'bg-tag-indigo', purple: 'bg-tag-purple', pink: 'bg-tag-pink',
+}
+
+/** A row of colour dots to pick a label colour from. */
+export function ColorPicker({ value, onChange }: { value: string; onChange: (tone: Tone) => void }) {
+  return (
+    <div className="flex flex-wrap gap-0.5">
+      {TONES.map((tone) => (
+        <button
+          key={tone}
+          type="button"
+          aria-label={tone}
+          title={tone}
+          onClick={() => onChange(tone)}
+          className={cx('flex size-6 items-center justify-center rounded-full border transition-colors', value === tone ? 'border-line-strong' : 'border-transparent hover:border-line')}
+        >
+          <span className={cx('size-3 rounded-full', SWATCH[tone])} />
+        </button>
+      ))}
+    </div>
+  )
+}
 
 export function Pill({ tone = 'gray', children, onRemove, className }: { tone?: Tone | string; children: ReactNode; onRemove?: () => void; className?: string }) {
   return (
@@ -284,6 +315,51 @@ export function MenuItem({ children, onClick, icon: Icon, danger, active }: { ch
       {children}
     </button>
   )
+}
+
+/** A menu that opens where the pointer is, for right-click actions. */
+export function ContextMenu({ x, y, onClose, children }: { x: number; y: number; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState({ left: 0, top: 0, ready: false })
+  useEscape(onClose)
+  useEffect(() => {
+    // The page is drawn with CSS zoom, so pointer positions are converted into its coordinates. Keep the menu on screen.
+    const zoom = Number.parseFloat(getComputedStyle(document.body).zoom) || 1
+    const el = ref.current
+    const w = (el?.offsetWidth ?? 220)
+    const h = (el?.offsetHeight ?? 200)
+    const maxX = window.innerWidth / zoom - w - 8
+    const maxY = window.innerHeight / zoom - h - 8
+    setPos({ left: Math.max(8, Math.min(x / zoom, maxX)), top: Math.max(8, Math.min(y / zoom, maxY)), ready: true })
+  }, [x, y])
+  useEffect(() => {
+    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose()
+    window.addEventListener('mousedown', away)
+    window.addEventListener('blur', onClose)
+    return () => {
+      window.removeEventListener('mousedown', away)
+      window.removeEventListener('blur', onClose)
+    }
+  }, [onClose])
+  return createPortal(
+    <div
+      ref={ref}
+      onContextMenu={(e) => e.preventDefault()}
+      style={{ left: pos.left, top: pos.top, visibility: pos.ready ? 'visible' : 'hidden' }}
+      className="animate-rise fixed z-50 max-h-[70vh] min-w-52 overflow-y-auto rounded-2xl border border-line-strong bg-overlay p-1.5 shadow-2xl"
+    >
+      {children}
+    </div>,
+    document.body,
+  )
+}
+
+export function MenuLabel({ children }: { children: ReactNode }) {
+  return <div className="px-3 pt-1.5 pb-1 text-[11.5px] text-faint">{children}</div>
+}
+
+export function MenuDivider() {
+  return <div className="my-1 border-t border-line" />
 }
 
 /** "Are you sure?" for anything that deletes. */

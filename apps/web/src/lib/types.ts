@@ -20,7 +20,21 @@ export interface Bot {
   description: string; about: string; commands: { command: string; description: string }[]; ai_mode: AiMode; created_at: string
 }
 export interface Folder { id: string; name: string; position: number }
-export interface Tag { id: string; name: string; color: string }
+export interface Tag { id: string; name: string; color: string; group_id: string | null; position: number }
+/** "Source", "Stage": a set of tags. `single`: one value per customer. `on_messages`: offered when right-clicking a message. */
+export interface TagGroup { id: string; name: string; color: string; single: boolean; on_messages: boolean; position: number }
+export interface ChatMark { id: string; conversation_id: string; message_id: string; kind: 'close' | 'reopen' | 'tag'; tag_id: string | null; created_by: string | null; created_at: string }
+export interface SourceCode { id: string; code: string; tag_ids: string[]; note: string; created_at: string }
+/** One chat on one day, from the day_report / chat_days functions. */
+export interface DayChat {
+  conversation_id: string; contact: { id: string; name: string; username: string | null }; bot_id: string
+  status: Conversation['status']; assignee_id: string | null; link_id: string | null
+  messages_in: number; messages_out: number; first_at: string | null; last_at: string | null
+  new_topic: boolean; closed: boolean; agents: string[]; tags: string[]
+  marks: { kind: ChatMark['kind']; tag_id: string | null; message_id: string; at: string; by: string | null }[]
+}
+export interface DayReport { day: string; tickets: number; chats: DayChat[] }
+export interface CalendarDay { day: string; chats: number; new_topics: number; closed: number; messages_in: number; tickets: number; tags: Record<string, number> }
 export interface Contact {
   id: string; telegram_id: number | null; username: string | null; name: string; phone: string | null; language: string | null
   folder_id: string | null; blocked: boolean; created_at: string; last_seen_at: string | null
