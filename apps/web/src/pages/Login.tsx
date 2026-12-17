@@ -7,7 +7,7 @@ function Stage({ children }: { children: ReactNode }) {
   return (
     <div className="backdrop-grid flex h-full items-center justify-center p-6">
       <div className="w-full max-w-[380px] rounded-[28px] border border-line-strong bg-frame/90 p-8 shadow-2xl">
-        <div className="mb-7 flex size-[46px] items-center justify-center rounded-[14px] border border-line-strong bg-ink/[0.06] font-serif text-[25px] leading-none italic">{BRAND.mark}</div>
+        <img src={BRAND.logo} alt={BRAND.name} width={40} height={40} draggable={false} className="mb-7 size-10 select-none" />
         {children}
       </div>
     </div>

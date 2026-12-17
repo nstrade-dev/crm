@@ -131,7 +131,10 @@ export function Shell() {
   const everyPage = [...(can.crm(me.role) ? [...CRM_NAV.flat(), ...trackingNav] : []), ...(can.content(me.role) ? CONTENT_NAV : []), ...shared]
 
   const logo = (
-    <div className="flex size-[42px] shrink-0 items-center justify-center rounded-[14px] border border-line-strong bg-ink/[0.06] font-serif text-[23px] leading-none italic">{BRAND.mark}</div>
+    // Same 42px slot as the buttons below it, so the mark lines up with them when the rail is narrow or wide.
+    <div className="flex size-[42px] shrink-0 items-center justify-center">
+      <img src={BRAND.logo} alt={BRAND.name} width={28} height={28} draggable={false} className="size-7 select-none" />
+    </div>
   )
   const railLabel = 'font-medium tracking-[-0.02em] whitespace-nowrap opacity-0 transition-opacity duration-150 group-hover/rail:opacity-100 group-has-[:focus-visible]/rail:opacity-100'
 

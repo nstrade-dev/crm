@@ -1,2 +1,3 @@
-// The product's name and logo letters. Change them here and they change everywhere.
-export const BRAND = { name: 'NS Trade', mark: 'ns' }
+// The product's name and logo. Change them here and they change everywhere.
+// The logo file lives in public/ (made from assets/); the favicons next to it are linked in index.html.
+export const BRAND = { name: 'NS Trade', logo: '/logo.png' }
