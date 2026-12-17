@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react'
+import { Suspense } from 'react'
+import { page } from './lib/fresh'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { can, useAuth } from './lib/auth'
 import { configured, sb } from './lib/data'
@@ -6,25 +7,25 @@ import { Login, Notice } from './pages/Login'
 import { Shell } from './shell/Shell'
 import { Button, Spinner } from './ui'
 
-const Inbox = lazy(() => import('./pages/crm/Inbox'))
-const Contacts = lazy(() => import('./pages/crm/Contacts'))
-const Tickets = lazy(() => import('./pages/crm/Tickets'))
-const Calendar = lazy(() => import('./pages/crm/Calendar'))
-const Day = lazy(() => import('./pages/crm/Day'))
-const Automation = lazy(() => import('./pages/crm/Automation'))
-const Knowledge = lazy(() => import('./pages/crm/Knowledge'))
-const Bots = lazy(() => import('./pages/crm/Bots'))
-const Analytics = lazy(() => import('./pages/crm/Analytics'))
-const Links = lazy(() => import('./pages/tracking/Links'))
-const TrackingAnalytics = lazy(() => import('./pages/tracking/Analytics'))
-const TrackingSetup = lazy(() => import('./pages/tracking/Setup'))
-const Sources = lazy(() => import('./pages/tracking/Sources'))
-const Projects = lazy(() => import('./pages/content/Projects'))
-const AllInsights = lazy(() => import('./pages/content/AllInsights'))
-const Studio = lazy(() => import('./pages/content/Studio'))
-const Workflows = lazy(() => import('./pages/Workflows'))
-const Settings = lazy(() => import('./pages/Settings'))
-const Account = lazy(() => import('./pages/Account'))
+const Inbox = page(() => import('./pages/crm/Inbox'))
+const Contacts = page(() => import('./pages/crm/Contacts'))
+const Tickets = page(() => import('./pages/crm/Tickets'))
+const Calendar = page(() => import('./pages/crm/Calendar'))
+const Day = page(() => import('./pages/crm/Day'))
+const Automation = page(() => import('./pages/crm/Automation'))
+const Knowledge = page(() => import('./pages/crm/Knowledge'))
+const Bots = page(() => import('./pages/crm/Bots'))
+const Analytics = page(() => import('./pages/crm/Analytics'))
+const Links = page(() => import('./pages/tracking/Links'))
+const TrackingAnalytics = page(() => import('./pages/tracking/Analytics'))
+const TrackingSetup = page(() => import('./pages/tracking/Setup'))
+const Sources = page(() => import('./pages/tracking/Sources'))
+const Projects = page(() => import('./pages/content/Projects'))
+const AllInsights = page(() => import('./pages/content/AllInsights'))
+const Studio = page(() => import('./pages/content/Studio'))
+const Workflows = page(() => import('./pages/Workflows'))
+const Settings = page(() => import('./pages/Settings'))
+const Account = page(() => import('./pages/Account'))
 
 export function App() {
   const { session, me, loading } = useAuth()
