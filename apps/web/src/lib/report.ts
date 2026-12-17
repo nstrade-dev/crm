@@ -20,18 +20,21 @@ export interface ReportTag {
 const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
 const WEEKDAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu']
 
-/** The variables a template can use, for the helper list next to the editor. */
-export const VARIABLES: { name: string; meaning: string }[] = [
-  { name: 'date', meaning: 'the date, e.g. 16 Desember 2026' },
-  { name: 'weekday', meaning: 'the day of the week, e.g. Rabu' },
-  { name: 'total_chats', meaning: 'chats where the customer wrote that day' },
-  { name: 'new_chats', meaning: 'of those, new topics' },
-  { name: 'continued_chats', meaning: 'of those, continued from an earlier day' },
-  { name: 'closed_chats', meaning: 'chats closed that day' },
-  { name: 'messages_in', meaning: 'messages customers sent' },
-  { name: 'new_tickets', meaning: 'tickets created' },
-  { name: 'tag:NAME', meaning: 'chats with that tag (stage tags: marked that day)' },
-  { name: 'tag:NAME+NAME', meaning: 'chats with all of those tags' },
+/** The variables a template can use, grouped for the helper next to the editor. */
+export const VARIABLES: { name: string; label: string; kind: 'date' | 'number'; meaning: string }[] = [
+  { name: 'date', label: 'Date', kind: 'date', meaning: '16 Desember 2026' },
+  { name: 'date_short', label: 'Short date', kind: 'date', meaning: '16/12/2026' },
+  { name: 'weekday', label: 'Weekday', kind: 'date', meaning: 'Rabu' },
+  { name: 'day', label: 'Day', kind: 'date', meaning: '16' },
+  { name: 'month', label: 'Month', kind: 'date', meaning: 'Desember' },
+  { name: 'month_number', label: 'Month number', kind: 'date', meaning: '12' },
+  { name: 'year', label: 'Year', kind: 'date', meaning: '2026' },
+  { name: 'total_chats', label: 'Total chats', kind: 'number', meaning: 'chats where the customer wrote that day' },
+  { name: 'new_chats', label: 'New topics', kind: 'number', meaning: 'of those, new topics' },
+  { name: 'continued_chats', label: 'Continued', kind: 'number', meaning: 'of those, continued from an earlier day' },
+  { name: 'closed_chats', label: 'Closed', kind: 'number', meaning: 'chats closed that day' },
+  { name: 'messages_in', label: 'Messages in', kind: 'number', meaning: 'messages customers sent' },
+  { name: 'new_tickets', label: 'New tickets', kind: 'number', meaning: 'tickets created' },
 ]
 
 const norm = (s: string) => s.trim().toLowerCase()
@@ -49,17 +52,25 @@ function tagIds(term: string, tags: ReportTag[]): string[] | null {
 function parts(day: string) {
   const [y = 1970, m = 1, d = 1] = day.split('-').map(Number)
   const date = new Date(Date.UTC(y, m - 1, d))
-  return { date: `${d} ${MONTHS[m - 1] ?? ''} ${y}`, weekday: WEEKDAYS[date.getUTCDay()] ?? '' }
+  const month = MONTHS[m - 1] ?? ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return {
+    date: `${d} ${month} ${y}`,
+    date_short: `${pad(d)}/${pad(m)}/${y}`,
+    weekday: WEEKDAYS[date.getUTCDay()] ?? '',
+    day: String(d),
+    month,
+    month_number: String(m),
+    year: String(y),
+  }
 }
 
 /** Fills the template. Variables it does not recognise are left as they are and listed in `unknown`. */
 export function renderReport(template: string, data: ReportDay, tags: ReportTag[]): { text: string; unknown: string[] } {
   const unknown: string[] = []
   const inbound = data.chats.filter((c) => c.messages_in > 0)
-  const { date, weekday } = parts(data.day)
   const values: Record<string, number | string> = {
-    date,
-    weekday,
+    ...parts(data.day),
     total_chats: inbound.length,
     new_chats: inbound.filter((c) => c.new_topic).length,
     continued_chats: inbound.filter((c) => !c.new_topic).length,

@@ -1,5 +1,5 @@
 // Analytics → Daily report: one day's chats live, with tags, filters and sorting, plus the ready-to-send report message.
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, ChevronLeft, ChevronRight, Copy, Pencil } from 'lucide-react'
 import { can, useMe, useTeam } from '@/lib/auth'
@@ -163,9 +163,24 @@ function ReportCard({ day }: { day: string }) {
       toast('Template saved', 'ok')
     }
   }
+  // Puts {{variable}} where the cursor is (or over the selected text), then keeps typing from after it.
+  const box = useRef<HTMLTextAreaElement>(null)
   function insert(variable: string) {
-    setDraft((d) => `${d ?? template}{{${variable}}}`)
+    const text = draft ?? template
+    const el = box.current
+    const start = el?.selectionStart ?? text.length
+    const end = el?.selectionEnd ?? text.length
+    const piece = `{{${variable}}}`
+    setDraft(text.slice(0, start) + piece + text.slice(end))
+    requestAnimationFrame(() => {
+      el?.focus()
+      el?.setSelectionRange(start + piece.length, start + piece.length)
+    })
   }
+  // A tag is inserted by name; "Group: Name" only when two groups share the name.
+  const tagRef = (t: (typeof tags)[number]) =>
+    tags.some((x) => x.id !== t.id && x.name.toLowerCase() === t.name.toLowerCase()) && groupOf(t) ? `tag:${groupOf(t)!.name}: ${t.name}` : `tag:${t.name}`
+  const sample = report.data ? renderReport(VARIABLES.map((v) => `{{${v.name}}}`).join('\n'), report.data, book).text.split('\n') : []
 
   return (
     <Card className="px-5 py-4">
@@ -177,18 +192,29 @@ function ReportCard({ day }: { day: string }) {
 
       {editing && (
         <div className="mb-3 space-y-2">
-          <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} className="min-h-48 font-mono text-[12.5px]" />
-          <div className="flex flex-wrap gap-1">
-            {VARIABLES.map((v) => (
-              <button
-                key={v.name}
-                title={v.meaning}
-                onClick={() => insert(v.name.includes('NAME') ? v.name.replace('NAME+NAME', 'NDA+pindah ib').replace('NAME', tags[0]?.name ?? 'NDA') : v.name)}
-                className="rounded-full border border-line px-2.5 py-1 font-mono text-[11.5px] text-muted transition-colors hover:border-line-strong hover:text-fg"
-              >
-                {`{{${v.name}}}`}
-              </button>
-            ))}
+          <Textarea ref={box} value={draft} onChange={(e) => setDraft(e.target.value)} className="min-h-48 font-mono text-[12.5px]" />
+          <div className="space-y-2 pt-1">
+            <div className="text-[12px] text-faint">Click to insert at the cursor</div>
+            <ChipRow label="Date">
+              {VARIABLES.filter((v) => v.kind === 'date').map((v) => (
+                <Chip key={v.name} code={v.name} onClick={() => insert(v.name)}>{sample[VARIABLES.indexOf(v)] || v.meaning}</Chip>
+              ))}
+            </ChipRow>
+            <ChipRow label="Numbers">
+              {VARIABLES.filter((v) => v.kind === 'number').map((v) => (
+                <Chip key={v.name} code={v.name} hint={v.meaning} onClick={() => insert(v.name)}>{v.label}</Chip>
+              ))}
+            </ChipRow>
+            {tags.length > 0 && (
+              <ChipRow label="Tags">
+                {tags.map((t) => (
+                  <Chip key={t.id} code={tagRef(t)} onClick={() => insert(tagRef(t))}><Swatch tone={t.color} />{t.name}</Chip>
+                ))}
+              </ChipRow>
+            )}
+            <div className="text-[11.5px] leading-relaxed text-faint">
+              Join tags with + to count chats that have both, e.g. <span className="font-mono text-muted">{'{{tag:NDA+pindah ib}}'}</span>.
+            </div>
           </div>
           <div className="flex justify-end gap-2 pt-1">
             <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
@@ -210,6 +236,29 @@ function ReportCard({ day }: { day: string }) {
         </div>
       )}
     </Card>
+  )
+}
+
+function ChipRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex gap-2">
+      <span className="w-16 shrink-0 pt-1 text-[12px] text-muted">{label}</span>
+      <div className="flex min-w-0 flex-1 flex-wrap gap-1">{children}</div>
+    </div>
+  )
+}
+
+function Chip({ code, hint, onClick, children }: { code: string; hint?: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      title={`{{${code}}}${hint ? ` — ${hint}` : ''}`}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
+      className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] text-muted transition-colors hover:border-line-strong hover:text-fg"
+    >
+      {children}
+    </button>
   )
 }
 

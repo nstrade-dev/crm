@@ -55,3 +55,9 @@ test('unknown variables are left in place and reported, so a typo is easy to spo
   assert.equal(text, '{{total_chat}} {{tag:VIP}}');
   assert.deepEqual(unknown, ['total_chat', 'tag:VIP']);
 });
+
+test('every date variable uses the Indonesian format of the example', () => {
+  const { text, unknown } = renderReport('{{date}}|{{date_short}}|{{weekday}}|{{day}}|{{month}}|{{month_number}}|{{year}}', { day: '2026-12-06', tickets: 0, chats: [] }, []);
+  assert.equal(text, '6 Desember 2026|06/12/2026|Minggu|6|Desember|12|2026');
+  assert.deepEqual(unknown, []);
+});

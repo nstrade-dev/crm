@@ -1,7 +1,7 @@
 // The design system. Every page is built from these pieces so the product stays visually consistent.
 import {
   useEffect, useRef, useState,
-  type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
+  type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type ComponentProps,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { Loader2, X, type LucideIcon } from 'lucide-react'
@@ -91,7 +91,7 @@ export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputEleme
   return <input {...rest} className={cx(control, 'h-10', className)} />
 }
 
-export function Textarea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+export function Textarea({ className, ...rest }: ComponentProps<'textarea'>) {
   return <textarea {...rest} className={cx(control, 'min-h-24 resize-y py-2.5 leading-relaxed', className)} />
 }
 
