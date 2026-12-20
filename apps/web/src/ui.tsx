@@ -284,7 +284,7 @@ export function Sheet({ title, onClose, children, footer, width = 480 }: { title
 }
 
 /** A button that opens a small list of choices. */
-export function Menu({ trigger, children, align = 'right', side = 'bottom' }: { trigger: ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right'; side?: 'top' | 'bottom' }) {
+export function Menu({ trigger, children, align = 'right', side = 'bottom', className }: { trigger: ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right'; side?: 'top' | 'bottom'; className?: string }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -297,7 +297,7 @@ export function Menu({ trigger, children, align = 'right', side = 'bottom' }: { 
     <div ref={ref} className="relative inline-flex">
       <span onClick={(e) => { e.stopPropagation(); setOpen((o) => !o) }} className="inline-flex">{trigger}</span>
       {open && (
-        <div className={cx('animate-rise absolute z-30 max-h-80 min-w-48 overflow-y-auto rounded-2xl border border-line-strong bg-overlay p-1.5 shadow-2xl', side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5', align === 'right' ? 'right-0' : 'left-0')}>
+        <div className={cx('animate-rise absolute z-30 max-h-80 min-w-48 overflow-y-auto rounded-2xl border border-line-strong bg-overlay p-1.5 shadow-2xl', side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5', align === 'right' ? 'right-0' : 'left-0', className)}>
           {children(() => setOpen(false))}
         </div>
       )}

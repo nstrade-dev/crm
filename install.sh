@@ -7,6 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="$ROOT/apps/engine/.env"
 SERVICE=alto-engine
+REACTOR=nst-reactor
 OS="$(uname -s)"
 
 say()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
@@ -129,13 +130,14 @@ ai_tool "Antigravity" agy      "see https://antigravity.google/docs/cli/"       
 echo "  Sign in as the user \"$RUN_USER\": the engine runs as that user and reuses those logins."
 
 # ── 5. Keep it running ──────────────────────────────────────────────────────
-say "5/5  Running the engine"
+say "5/5  Running the engine and the Reactor"
 NPM_BIN="$(command -v npm)"
-if [ "$OS" = "Linux" ] && have systemctl && [ -d /run/systemd/system ] && can_root; then
-  RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
-  $SUDO tee "/etc/systemd/system/$SERVICE.service" >/dev/null <<UNIT
+# Two background services: the engine (CRM, content, workflows) and the Reactor (Bot → Reaction accounts).
+# They run apart so a Telegram hiccup in one never stops the other.
+service() { # name, description, npm script
+  $SUDO tee "/etc/systemd/system/$1.service" >/dev/null <<UNIT
 [Unit]
-Description=NS Trade engine
+Description=$2
 After=network-online.target
 Wants=network-online.target
 
@@ -145,22 +147,30 @@ User=$RUN_USER
 WorkingDirectory=$ROOT
 Environment=HOME=$RUN_HOME
 Environment=PATH=$RUN_HOME/.local/bin:$RUN_HOME/.opencode/bin:$(dirname "$NPM_BIN"):/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=$NPM_BIN run start:engine
+ExecStart=$NPM_BIN run $3
 Restart=always
 RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
 UNIT
+}
+if [ "$OS" = "Linux" ] && have systemctl && [ -d /run/systemd/system ] && can_root; then
+  RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
+  service "$SERVICE" "NS Trade engine" start:engine
+  service "$REACTOR" "NS Trade Reactor (reaction accounts)" start:reactor
   $SUDO systemctl daemon-reload
-  $SUDO systemctl enable "$SERVICE" >/dev/null 2>&1
-  $SUDO systemctl restart "$SERVICE"
-  ok "Engine is running in the background and starts again after a reboot"
-  echo "  Live log:  ${SUDO:+sudo }journalctl -u $SERVICE -f"
-  echo "  Restart:   ${SUDO:+sudo }systemctl restart $SERVICE"
+  for unit in "$SERVICE" "$REACTOR"; do
+    $SUDO systemctl enable "$unit" >/dev/null 2>&1
+    $SUDO systemctl restart "$unit"
+  done
+  ok "Engine and Reactor are running in the background and start again after a reboot"
+  echo "  Live log:  ${SUDO:+sudo }journalctl -u $SERVICE -f      (Reactor: ${SUDO:+sudo }journalctl -u $REACTOR -f)"
+  echo "  Restart:   ${SUDO:+sudo }systemctl restart $SERVICE    (Reactor: ${SUDO:+sudo }systemctl restart $REACTOR)"
 else
-  warn "No background service set up on this system. Start the engine yourself with:"
+  warn "No background service set up on this system. Start them yourself, each in its own terminal:"
   echo "  cd \"$ROOT\" && npm run start:engine"
+  echo "  cd \"$ROOT\" && npm run start:reactor"
 fi
 
-say "Done. Open the dashboard → Settings: the engine should show as online within a few seconds."
+say "Done. Open the dashboard → Settings: the engine should show as online within a few seconds. Bot → Reaction shows the Reactor."

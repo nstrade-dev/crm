@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Search, SlidersHorizontal, X } from 'lucide-react'
+import { Check, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useMe, useTeam } from '@/lib/auth'
 import { run, sb, useQ } from '@/lib/data'
 import type { Live } from '@/lib/live'
@@ -44,14 +44,18 @@ const ORDER: Record<Sort, (a: Conversation, b: Conversation) => number> = {
 }
 
 /** What narrows the list beyond the tab. Empty strings mean "any". */
-interface Filters { unread: boolean; assignee: string; bot: string; tag: string }
-const NO_FILTERS: Filters = { unread: false, assignee: '', bot: '', tag: '' }
+interface Filters { unread: boolean; assignee: string; bot: string; tags: string[]; match: 'any' | 'all' }
+const NO_FILTERS: Filters = { unread: false, assignee: '', bot: '', tags: [], match: 'any' }
 
-// With a tag filter, only chats whose contact has that tag come back.
-const TAGGED = '*, contact:contacts!inner(*, tags(*), tagged:contact_tags!inner(tag_id)), bot:bots(id, name, ai_mode)'
+/** With tags picked, only chats whose contact has them come back: any one of them, or all of them. */
+function tagged(f: Filters) {
+  if (f.match === 'any' || f.tags.length < 2) return '*, contact:contacts!inner(*, tags(*), tagged:contact_tags!inner(tag_id)), bot:bots(id, name, ai_mode)'
+  const each = f.tags.map((_, i) => `t${i}:contact_tags!inner(tag_id)`).join(', ')
+  return `*, contact:contacts!inner(*, tags(*), ${each}), bot:bots(id, name, ai_mode)`
+}
 
 function listConversations(tab: Tab, me: string, limit: number, sort: Sort, f: Filters) {
-  let q = sb.from('conversations').select(f.tag ? TAGGED : SELECT)
+  let q = sb.from('conversations').select<string, Conversation>(f.tags.length ? tagged(f) : SELECT)
   q = sort === 'unread'
     ? q.order('unread', { ascending: false }).order('last_message_at', { ascending: false })
     : q.order('last_message_at', { ascending: sort === 'oldest' })
@@ -63,7 +67,8 @@ function listConversations(tab: Tab, me: string, limit: number, sort: Sort, f: F
   else if (f.assignee) q = q.eq('assignee_id', f.assignee)
   if (f.unread) q = q.gt('unread', 0)
   if (f.bot) q = q.eq('bot_id', f.bot)
-  if (f.tag) q = q.eq('contact.tagged.tag_id', f.tag)
+  if (f.tags.length === 1 || (f.tags.length > 1 && f.match === 'any')) q = q.in('contact.tagged.tag_id', f.tags)
+  else f.tags.forEach((id, i) => { q = q.eq(`contact.t${i}.tag_id`, id) })
   return q
 }
 
@@ -76,7 +81,10 @@ function fits(c: Conversation, tab: Tab, me: string, f: Filters) {
   if (f.unread && !c.unread) return false
   if (f.bot && c.bot_id !== f.bot) return false
   // A chat that just arrived has no contact attached yet; let the database decide.
-  if (f.tag && c.contact && !c.contact.tags?.some((t) => t.id === f.tag)) return false
+  if (f.tags.length && c.contact) {
+    const has = (id: string) => Boolean(c.contact?.tags?.some((t) => t.id === id))
+    if (f.match === 'all' ? !f.tags.every(has) : !f.tags.some(has)) return false
+  }
   return true
 }
 
@@ -222,6 +230,7 @@ function ViewMenu({ tab, sort, filters: f, onSort, onFilters, showBots }: {
 
   return (
     <Menu
+      className="!max-h-[min(640px,calc(100vh-180px))]"
       trigger={
         <button
           aria-label="Sort and filter"
@@ -250,12 +259,37 @@ function ViewMenu({ tab, sort, filters: f, onSort, onFilters, showBots }: {
               </Select>
             </Field>
           )}
-          <Field label="Tag">
-            <Select value={f.tag} onChange={(e) => set({ tag: e.target.value })} className="!h-9">
-              <option value="">Any tag</option>
-              {tags.map((t) => <option key={t.id} value={t.id}>{groupOf(t) ? `${groupOf(t)!.name} · ${t.name}` : t.name}</option>)}
-            </Select>
-          </Field>
+          {tags.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="flex h-7 items-center justify-between">
+                <span className="text-[12px] text-muted">Tags</span>
+                {f.tags.length > 1 && (
+                  <Segmented value={f.match} onChange={(match) => set({ match })} options={[{ value: 'any', label: 'Any' }, { value: 'all', label: 'All' }]} />
+                )}
+              </div>
+              <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
+                {tags.map((t) => {
+                  const on = f.tags.includes(t.id)
+                  return (
+                    <button
+                      key={t.id}
+                      aria-pressed={on}
+                      onClick={() => set({ tags: on ? f.tags.filter((id) => id !== t.id) : [...f.tags, t.id] })}
+                      className={cx(
+                        'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors',
+                        on ? 'border-line-strong bg-ink/[0.1] text-fg' : 'border-line text-muted hover:border-line-strong hover:text-fg',
+                      )}
+                    >
+                      <Swatch tone={t.color} />
+                      {groupOf(t) ? `${groupOf(t)!.name} · ${t.name}` : t.name}
+                      {on && <Check size={12} strokeWidth={2.2} />}
+                    </button>
+                  )
+                })}
+              </div>
+              {f.tags.length > 1 && <div className="text-[11.5px] text-faint">{f.match === 'all' ? 'Chats with every picked tag' : 'Chats with at least one picked tag'}</div>}
+            </div>
+          )}
           {showBots && (
             <Field label="Bot">
               <Select value={f.bot} onChange={(e) => set({ bot: e.target.value })} className="!h-9">
@@ -284,7 +318,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-const activeCount = (f: Filters, tab: Tab) => [f.unread, tab !== 'mine' && f.assignee, f.tag, f.bot].filter(Boolean).length
+const activeCount = (f: Filters, tab: Tab) => [f.unread, tab !== 'mine' && f.assignee, f.bot].filter(Boolean).length + f.tags.length
 
 /** What is narrowing the list right now, each removable in one click, so chats never seem to go missing. */
 function ActiveFilters({ filters: f, sort, tab, onFilters, onSort }: { filters: Filters; sort: Sort; tab: Tab; onFilters: (f: Filters) => void; onSort: (s: Sort) => void }) {
@@ -295,8 +329,15 @@ function ActiveFilters({ filters: f, sort, tab, onFilters, onSort }: { filters: 
   if (sort !== 'newest') chips.push({ key: 'sort', label: sort === 'oldest' ? 'Oldest first' : 'Most unread first', clear: () => onSort('newest') })
   if (f.unread) chips.push({ key: 'unread', label: 'Unread', clear: () => onFilters({ ...f, unread: false }) })
   if (f.assignee && tab !== 'mine') chips.push({ key: 'who', label: f.assignee === 'none' ? 'Unassigned' : person(f.assignee)?.name ?? 'Teammate', clear: () => onFilters({ ...f, assignee: '' }) })
-  const t = f.tag ? tag(f.tag) : undefined
-  if (f.tag) chips.push({ key: 'tag', label: <><Swatch tone={t?.color ?? 'gray'} />{t ? (groupOf(t) ? `${groupOf(t)!.name} · ${t.name}` : t.name) : 'Tag'}</>, clear: () => onFilters({ ...f, tag: '' }) })
+  if (f.tags.length > 1 && f.match === 'all') chips.push({ key: 'all', label: 'Has all tags', clear: () => onFilters({ ...f, match: 'any' }) })
+  for (const id of f.tags) {
+    const t = tag(id)
+    chips.push({
+      key: `tag:${id}`,
+      label: <><Swatch tone={t?.color ?? 'gray'} />{t ? (groupOf(t) ? `${groupOf(t)!.name} · ${t.name}` : t.name) : 'Tag'}</>,
+      clear: () => onFilters({ ...f, tags: f.tags.filter((x) => x !== id) }),
+    })
+  }
   if (f.bot) chips.push({ key: 'bot', label: bots.find((b) => b.id === f.bot)?.name ?? 'Bot', clear: () => onFilters({ ...f, bot: '' }) })
   if (!chips.length) return null
   return (

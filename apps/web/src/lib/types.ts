@@ -116,3 +116,34 @@ export interface LinkStats {
   sources: { source: string; clicks: number }[]
   clicks: number; chats: number; meta_sent: number; meta_failed: number; meta_error: string | null
 }
+
+// ── Bot → Reaction (0006_reactions.sql) ─────────────────────
+export type ReactionAccountStatus = 'login' | 'connecting' | 'online' | 'offline' | 'error' | 'logged_out'
+export interface ReactionAccount {
+  id: string; label: string; phone: string; telegram_id: number | null; username: string | null; name: string
+  reactions: string[]; enabled: boolean; status: ReactionAccountStatus; status_detail: string | null
+  proxy: string; position: number; last_reaction_at: string | null; created_at: string
+}
+export interface ReactionTarget {
+  id: string; chat: string; chat_id: number | null; title: string; from_users: string[]; accounts: string[]
+  delay_min: number; delay_max: number; chance: number; enabled: boolean
+  status: 'checking' | 'ready' | 'error'; status_detail: string | null; created_at: string
+}
+export interface ReactionEvent {
+  id: number; kind: 'reaction' | 'join'; status: 'ok' | 'failed' | 'skipped'; account_id: string | null; target_id: string | null
+  chat_id: number | null; chat_title: string; message_id: number | null; emoji: string | null; detail: string | null; created_at: string
+}
+export interface ReactionSummary { ok: number; failed: number; accounts: Record<string, { ok: number; failed: number }> }
+
+// ── Bot → Security (0007_security.sql) ──────────────────────
+export interface SecurityChat {
+  id: string; chat: string; chat_id: number | null; title: string; guard_id: string | null; enabled: boolean
+  status: 'checking' | 'ready' | 'error'; status_detail: string | null; created_at: string
+}
+export type SecurityAction = 'delete' | 'kick' | 'ban'
+export interface SecurityRule { id: string; kind: 'name' | 'word'; pattern: string; action: SecurityAction; enabled: boolean; created_at: string }
+export interface SecurityEvent {
+  id: number; security_chat_id: string | null; chat_title: string; rule_id: string | null; rule_kind: 'name' | 'word' | null; pattern: string | null
+  user_id: number | null; user_name: string; username: string | null; message_id: number | null; preview: string | null
+  actions: string[]; status: 'ok' | 'failed'; detail: string | null; created_at: string
+}

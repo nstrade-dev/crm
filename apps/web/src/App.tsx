@@ -23,6 +23,8 @@ const Sources = page(() => import('./pages/tracking/Sources'))
 const Projects = page(() => import('./pages/content/Projects'))
 const AllInsights = page(() => import('./pages/content/AllInsights'))
 const Studio = page(() => import('./pages/content/Studio'))
+const Reaction = page(() => import('./pages/bot/Reaction'))
+const Security = page(() => import('./pages/bot/Security'))
 const Workflows = page(() => import('./pages/Workflows'))
 const Settings = page(() => import('./pages/Settings'))
 const Account = page(() => import('./pages/Account'))
@@ -76,6 +78,9 @@ export function App() {
           )}
           {admin && (
             <>
+              <Route path="bot" element={<Navigate to="/bot/reaction" replace />} />
+              <Route path="bot/reaction" element={<Reaction />} />
+              <Route path="bot/security" element={<Security />} />
               <Route path="workflows" element={<Workflows />} />
               <Route path="settings" element={<Settings />} />
             </>

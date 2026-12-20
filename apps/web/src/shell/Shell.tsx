@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
-  BarChart3, BookOpen, Bot, CalendarDays, Signpost, Link2, Radar, SlidersHorizontal, Clapperboard, Inbox, LayoutGrid, MessagesSquare, LogOut, Moon, Search, Settings, Sun, Ticket, TrendingUp, UserRound, Users, Workflow, Zap, type LucideIcon,
+  BarChart3, BookOpen, Bot, BotMessageSquare, CalendarDays, ShieldCheck, SmilePlus, Signpost, Link2, Radar, SlidersHorizontal, Clapperboard, Inbox, LayoutGrid, MessagesSquare, LogOut, Moon, Search, Settings, Sun, Ticket, TrendingUp, UserRound, Users, Workflow, Zap, type LucideIcon,
 } from 'lucide-react'
 import { can, useMe } from '@/lib/auth'
 import { BRAND } from '@/lib/brand'
@@ -15,12 +15,13 @@ import { Avatar, Dot, Kbd, Menu, MenuItem } from '@/ui'
 
 interface NavItem { to: string; label: string; icon: LucideIcon; end?: boolean }
 
-// The product is three dashboards that share one frame. Each has its own sidebar.
-type Area = 'crm' | 'tracking' | 'content'
+// The product is a few dashboards that share one frame. Each has its own sidebar.
+type Area = 'crm' | 'tracking' | 'content' | 'bot'
 const AREAS: { id: Area; label: string; home: string; icon: LucideIcon }[] = [
   { id: 'crm', label: 'CRM', home: '/inbox', icon: MessagesSquare },
   { id: 'tracking', label: 'Tracking', home: '/tracking', icon: Radar },
   { id: 'content', label: 'Content', home: '/content', icon: Clapperboard },
+  { id: 'bot', label: 'Bot', home: '/bot/reaction', icon: BotMessageSquare },
 ]
 
 // Groups are separated by a hairline, like the reference.
@@ -48,6 +49,11 @@ const CONTENT_NAV: NavItem[] = [
   { to: '/content', label: 'Brands', icon: LayoutGrid, end: true },
   { to: '/content/insights', label: 'Insights', icon: TrendingUp },
 ]
+// Owners and admins only: the business's own Telegram accounts.
+const BOT_NAV: NavItem[] = [
+  { to: '/bot/reaction', label: 'Reaction', icon: SmilePlus },
+  { to: '/bot/security', label: 'Security', icon: ShieldCheck },
+]
 // Not tied to either dashboard; admins only.
 const SHARED_NAV: NavItem[] = [
   { to: '/workflows', label: 'Workflows', icon: Workflow },
@@ -55,6 +61,7 @@ const SHARED_NAV: NavItem[] = [
 ]
 
 function areaOf(pathname: string): Area | null {
+  if (/^\/bot(\/|$)/.test(pathname)) return 'bot'
   if (pathname.startsWith('/content')) return 'content'
   if (pathname.startsWith('/tracking')) return 'tracking'
   if (CRM_NAV.flat().some((i) => pathname.startsWith(i.to))) return 'crm'
@@ -94,7 +101,7 @@ export function Shell() {
   useLiveSync(true)
 
   // Which dashboard is showing. Shared pages (Workflows, Settings) keep whichever one you came from.
-  const areas = AREAS.filter((a) => (a.id === 'content' ? can.content(me.role) : can.crm(me.role)))
+  const areas = AREAS.filter((a) => (a.id === 'content' ? can.content(me.role) : a.id === 'bot' ? can.admin(me.role) : can.crm(me.role)))
   const trackingNav = can.admin(me.role) ? [...TRACKING_NAV, TRACKING_SETUP] : TRACKING_NAV
   const here = areaOf(pathname)
   const [last, setLast] = useState<Area | null>(() => localStorage.getItem('area') as Area | null)
@@ -128,7 +135,7 @@ export function Shell() {
   }, [])
 
   const shared = can.admin(me.role) ? SHARED_NAV : []
-  const everyPage = [...(can.crm(me.role) ? [...CRM_NAV.flat(), ...trackingNav] : []), ...(can.content(me.role) ? CONTENT_NAV : []), ...shared]
+  const everyPage = [...(can.crm(me.role) ? [...CRM_NAV.flat(), ...trackingNav] : []), ...(can.content(me.role) ? CONTENT_NAV : []), ...(can.admin(me.role) ? BOT_NAV : []), ...shared]
 
   const logo = (
     // Same 42px slot as the buttons below it, so the mark lines up with them when the rail is narrow or wide.
@@ -192,6 +199,11 @@ export function Shell() {
               {group.map((item) => <PageRow key={item.to} item={item} badge={item.to === '/inbox' ? unread.data?.length : undefined} />)}
             </div>
           ))}
+          {area === 'bot' && (
+            <div className="space-y-0.5 py-3">
+              {BOT_NAV.map((item) => <PageRow key={item.to} item={item} />)}
+            </div>
+          )}
           {area === 'tracking' && (
             <div className="space-y-0.5 py-3">
               {trackingNav.map((item) => <PageRow key={item.to} item={item} />)}

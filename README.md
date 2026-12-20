@@ -1,26 +1,35 @@
 # NS Trade
 
-One dashboard for the business: a Telegram CRM, an AI content studio, and small automations.
+One dashboard for the business: a Telegram CRM, link tracking, an AI content studio, reaction accounts, and small automations.
 
 ## How it fits together
 
 ```
  Your team's browser ──►  Dashboard (Cloudflare)  ──►  Supabase (database, logins, files, live updates)
                                                               ▲
- Telegram  ◄──────────►  Engine (your VPS or PC)  ────────────┘
+ Telegram  ◄──────────►  Engine (your VPS or PC)  ────────────┤
                           ├─ Telegram bots
                           ├─ AI: Claude Code · OpenCode · Antigravity · OpenRouter
                           └─ video / image rendering, schedules, workflows
+                                                              │
+ Telegram  ◄──────────►  Reactor (same VPS, own service)  ────┘
+                          ├─ Telegram user accounts that react to posts (Bot → Reaction)
+                          └─ the same accounts guarding groups (Bot → Security)
 ```
 
 - **Dashboard** (`apps/web`) — what the team sees. Plain static files; it reads and writes the database directly.
 - **Database** (`supabase/migrations`) — the single source of truth, including who may see what.
 - **Engine** (`apps/engine`) — the worker. It needs no open ports: it watches the database for work
   (a message to send, a video to make) and writes the result back. Install it on any machine with `install.sh`.
+- **Reactor** (`apps/engine/src/reaction`) — a second, separate service for *Bot → Reaction*: it keeps your Telegram
+  accounts connected and reacts to new posts in the chats you choose. `install.sh` sets it up next to the engine
+  (`nst-reactor`), so a problem in one never stops the other. The same service runs *Bot → Security*: an account that
+  is an admin in a group deletes messages / kicks / bans by name and word rules and reports to a team account.
+  Each page's **!** button has the step-by-step guide.
 
 ## Setup
 
-**1. Database** — create a project at supabase.com, open *SQL Editor*, then paste and run each file in `supabase/migrations` in order (`0001_init.sql`, `0002_chatbot_menu.sql`, `0003_tracking.sql`, `0004_link_pixels.sql`, `0005_chat_insights.sql`).
+**1. Database** — create a project at supabase.com, open *SQL Editor*, then paste and run each file in `supabase/migrations` in order (`0001_init.sql`, `0002_chatbot_menu.sql`, `0003_tracking.sql`, `0004_link_pixels.sql`, `0005_chat_insights.sql`, `0006_reactions.sql`, `0007_security.sql`).
 Copy from *Settings → API*: the project URL, the `anon` key and the `service_role` key.
 
 **2. Engine** — on the VPS / PC that will do the work:
@@ -31,7 +40,7 @@ bash install.sh
 ```
 
 It installs what is missing (Node, ffmpeg, Chrome), asks for the Supabase URL and `service_role` key,
-and keeps the engine running in the background. Sign in once to each AI tool you want to use
+and keeps the engine and the Reactor running in the background. Sign in once to each AI tool you want to use
 (`claude`, `opencode`, `agy`) on that machine.
 
 **3. Dashboard**
@@ -54,6 +63,7 @@ Telegram open *Settings → Telegram Business → Chatbots* and connect it.
 ```bash
 npm run dev:web       # dashboard at http://localhost:5173
 npm run dev:engine    # engine with auto-restart
+npm run dev:reactor   # Reactor (reaction accounts) with auto-restart
 npm run typecheck
 npm test              # the automatic tests (about 25 seconds)
 npm run check         # both: run this before pushing
@@ -64,7 +74,7 @@ so they check the actual database rules too. Telegram and Meta are replaced by s
 on every push (`.github/workflows/checks.yml`); a red cross there means something broke.
 
 What they cover: tracking links and Meta reporting, who may see what, the chatbot menu, the outbox
-(nothing sent twice, failures explained) and the dashboard's live updates.
+(nothing sent twice, failures explained), the dashboard's live updates, which accounts react to which posts, and which names and messages Security removes.
 
 Adding to it:
 
