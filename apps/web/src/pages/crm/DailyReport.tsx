@@ -1,11 +1,11 @@
 // Analytics → Daily report: one day's chats live, with tags, filters and sorting, plus the ready-to-send report message.
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, ChevronLeft, ChevronRight, Copy, Pencil } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, CircleAlert, Copy, Pencil, X } from 'lucide-react'
 import { can, useMe, useTeam } from '@/lib/auth'
 import { run, sb, useQ } from '@/lib/data'
 import { addDays, formatDay, todayIn, useDayClock, useDayReport } from '@/lib/days'
-import { renderReport, VARIABLES } from '@/lib/report'
+import { renderReport, reportTagIds, untaggedChats, VARIABLES } from '@/lib/report'
 import { toast } from '@/lib/toast'
 import type { DayChat } from '@/lib/types'
 import { copyText, cx } from '@/lib/util'
@@ -33,6 +33,12 @@ export function DayPicker({ day, onChange, max }: { day: string; onChange: (day:
   )
 }
 
+/** The team's report template, shared by the report card and the untagged-chats check. */
+function useReportTemplate() {
+  const saved = useQ<{ value: unknown } | null>(['settings', 'report.template'], () => sb.from('settings').select('value').eq('key', 'report.template').maybeSingle())
+  return typeof saved.data?.value === 'string' ? saved.data.value : ''
+}
+
 export default function DailyReport({ day, tz }: { day: string; tz: string }) {
   const navigate = useNavigate()
   const report = useDayReport(day)
@@ -40,10 +46,21 @@ export default function DailyReport({ day, tz }: { day: string; tz: string }) {
   const [sort, setSort] = useState<Sort>('latest')
   const { byId: teammate } = useTeam()
   const { tags, groupOf, byId } = useTagBook()
+  const template = useReportTemplate()
+  const [onlyUntagged, setOnlyUntagged] = useState(false)
 
   const r = report.data
   const n = r ? dayNumbers(r) : null
-  const rows = useMemo(() => (r ? filters.apply(r.chats).sort(SORTS[sort].fn) : []), [r, filters, sort])
+  // Chats the report would not count under any of its tags: worth a look before copying.
+  const untagged = useMemo(() => {
+    if (!r) return new Set<string>()
+    const counted = reportTagIds(template, tags.map((t) => ({ id: t.id, name: t.name, group: groupOf(t)?.name })))
+    return new Set(untaggedChats(r.chats, counted).map((c) => c.conversation_id))
+  }, [r, template, tags, groupOf])
+  const rows = useMemo(
+    () => (r ? filters.apply(r.chats).filter((c) => !onlyUntagged || untagged.has(c.conversation_id)).sort(SORTS[sort].fn) : []),
+    [r, filters, sort, onlyUntagged, untagged],
+  )
   const tagCounts = useMemo(
     () => (r ? tags.map((t) => ({ tag: t, n: r.chats.filter((c) => c.tags.includes(t.id)).length })).filter((x) => x.n > 0) : []),
     [r, tags],
@@ -66,14 +83,20 @@ export default function DailyReport({ day, tz }: { day: string; tz: string }) {
         <Card>
           <div className="space-y-3 px-5 pt-4 pb-3">
             <div className="flex items-center gap-2">
-              <h2 className="mr-auto font-medium">Chats <span className="text-muted tabular-nums">{rows.length}</span></h2>
+              <h2 className="font-medium">Chats <span className="text-muted tabular-nums">{rows.length}</span></h2>
+              {onlyUntagged && (
+                <button onClick={() => setOnlyUntagged(false)} className="inline-flex h-7 items-center gap-1 rounded-full bg-warn/[0.13] pr-2 pl-2.5 text-[12px] text-warn">
+                  Untagged only <X size={12} />
+                </button>
+              )}
+              <span className="mr-auto" />
               <Select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="!h-9 !w-40">
                 {(Object.keys(SORTS) as Sort[]).map((s) => <option key={s} value={s}>{SORTS[s].label}</option>)}
               </Select>
             </div>
             <DayFilterBar filters={filters} />
           </div>
-          {rows.length === 0 ? <div className="px-5 pb-8 pt-4 text-center text-muted">{filters.active ? 'No chats match' : 'No chats this day'}</div> : (
+          {rows.length === 0 ? <div className="px-5 pb-8 pt-4 text-center text-muted">{onlyUntagged ? 'Every chat here has a report tag' : filters.active ? 'No chats match' : 'No chats this day'}</div> : (
             <div className="divide-y divide-line border-t border-line">
               {rows.map((c) => {
                 const people = [...handledBy(c)].map(teammate).filter((p) => p !== undefined)
@@ -106,7 +129,7 @@ export default function DailyReport({ day, tz }: { day: string; tz: string }) {
         </Card>
 
         <div className="space-y-4">
-          <ReportCard day={day} />
+          <ReportCard day={day} untagged={untagged.size} onShowUntagged={() => setOnlyUntagged(true)} />
           <Card className="px-5 py-4">
             <h2 className="mb-3 font-medium">Tags</h2>
             {!tagCounts.length ? <div className="text-muted">No tagged chats this day</div> : (
@@ -128,12 +151,11 @@ export default function DailyReport({ day, tz }: { day: string; tz: string }) {
 }
 
 /** The report message: filled from the day's numbers, copied in one click. Anyone on the CRM team edits the template. */
-function ReportCard({ day }: { day: string }) {
+function ReportCard({ day, untagged, onShowUntagged }: { day: string; untagged: number; onShowUntagged: () => void }) {
   const me = useMe()
   const report = useDayReport(day)
   const { tags, groupOf } = useTagBook()
-  const saved = useQ<{ value: unknown } | null>(['settings', 'report.template'], () => sb.from('settings').select('value').eq('key', 'report.template').maybeSingle())
-  const template = typeof saved.data?.value === 'string' ? saved.data.value : ''
+  const template = useReportTemplate()
   const [draft, setDraft] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const editing = draft !== null
@@ -223,6 +245,18 @@ function ReportCard({ day }: { day: string }) {
         </div>
       )}
 
+      {/* Before copying: are there chats the report does not count under any of its tags? */}
+      {!editing && template && (report.data?.chats.length ?? 0) > 0 && (
+        untagged > 0 ? (
+          <div className="mb-3 flex items-center gap-2 rounded-2xl bg-warn/[0.1] px-3.5 py-2.5 text-[12.5px] text-warn">
+            <CircleAlert size={14} className="shrink-0" />
+            <span className="flex-1">{untagged} {untagged === 1 ? 'chat has' : 'chats have'} none of the report's tags</span>
+            <Button size="sm" variant="ghost" onClick={onShowUntagged} className="!text-warn">Show</Button>
+          </div>
+        ) : (
+          <div className="mb-3 flex items-center gap-2 px-1 text-[12.5px] text-ok"><Check size={14} /> Every chat has a report tag</div>
+        )
+      )}
       {editing && <div className="mb-1.5 text-[12px] text-faint">Preview</div>}
       {!template && !editing ? (
         <div className="text-muted">No template yet.</div>

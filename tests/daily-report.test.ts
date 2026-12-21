@@ -1,7 +1,7 @@
 // The daily report message: the team's real template, filled with one day's numbers.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { renderReport, type ReportChat } from '../apps/web/src/lib/report.ts';
+import { renderReport, reportTagIds, untaggedChats, type ReportChat } from '../apps/web/src/lib/report.ts';
 
 const tags = [
   { id: 'nda', name: 'NDA', group: 'Stage' },
@@ -60,4 +60,14 @@ test('every date variable uses the Indonesian format of the example', () => {
   const { text, unknown } = renderReport('{{date}}|{{date_short}}|{{weekday}}|{{day}}|{{month}}|{{month_number}}|{{year}}', { day: '2026-12-06', tickets: 0, chats: [] }, []);
   assert.equal(text, '6 Desember 2026|06/12/2026|Minggu|6|Desember|12|2026');
   assert.deepEqual(unknown, []);
+});
+
+test('untagged chats: the ones the report does not count under any of its tags', () => {
+  const chats = [chat(['ib', 'nda']), chat(['ig']), chat([]), chat(['iseng']), chat([], { messages_in: 0 })];
+  const counted = reportTagIds(TEMPLATE, tags);
+  assert.deepEqual(counted.sort(), ['ib', 'int', 'iseng', 'nda']);
+  // Only a source tag (not in the report), and no tag at all; a chat where only we wrote is left out.
+  assert.equal(untaggedChats(chats, counted).length, 2);
+  // A template without tags: any tag is enough.
+  assert.equal(untaggedChats(chats, reportTagIds('Total: {{total_chats}}', tags)).length, 1);
 });

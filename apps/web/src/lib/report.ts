@@ -98,3 +98,20 @@ export function renderReport(template: string, data: ReportDay, tags: ReportTag[
   })
   return { text, unknown }
 }
+
+/** Every tag the template counts, e.g. NDA, Interest and pindah ib for "{{tag:NDA+pindah ib}} … {{tag:Interest}}". */
+export function reportTagIds(template: string, tags: ReportTag[]): string[] {
+  const ids = new Set<string>()
+  for (const [, expr = ''] of template.matchAll(/\{\{\s*tag\s*:([^{}]+?)\s*\}\}/gi)) {
+    for (const term of expr.split('+').map((t) => t.trim()).filter(Boolean)) tagIds(term, tags)?.forEach((id) => ids.add(id))
+  }
+  return [...ids]
+}
+
+/**
+ * Chats the customer wrote in that the report does not count anywhere: none of the template's tags.
+ * Without any tag in the template, chats with no tag at all.
+ */
+export function untaggedChats<T extends ReportChat>(chats: T[], counted: string[]): T[] {
+  return chats.filter((c) => c.messages_in > 0 && (counted.length ? !c.tags.some((id) => counted.includes(id)) : c.tags.length === 0))
+}

@@ -10,6 +10,7 @@ import type { AiMode, ChatMark, Conversation, Media, Message, Template } from '@
 import { cx, fullTime } from '@/lib/util'
 import { Avatar, Button, ContextMenu, Menu, MenuDivider, MenuItem, MenuLabel, Spinner } from '@/ui'
 import { contactName } from './shared'
+import { ResolveDialog, TopicLine, type TopicInfo } from './resolve'
 import { Swatch, TagPill, useTagBook } from './tags'
 
 const AI_LABEL: Record<AiMode, string> = { off: 'Off', suggest: 'Suggest', auto: 'Auto' }
@@ -68,8 +69,12 @@ function Header({ conversation: c, details, onToggleDetails, lastMessage, marks 
   const update = (patch: Partial<Conversation>) => run(sb.from('conversations').update(patch).eq('id', c.id))
   const botMode = c.bot?.ai_mode ?? 'off'
   const closed = c.status === 'closed'
+  const [resolving, setResolving] = useState(false)
 
-  /** Closing marks the latest message, so reports know exactly where the topic ended. Reopening undoes that mark. */
+  /**
+   * Resolving marks the latest message, so reports know exactly where the topic ended; the team names the topic first.
+   * Reopening undoes that mark.
+   */
   async function toggleClosed() {
     if (closed) {
       const lastClose = marks.filter((k) => k.kind === 'close').at(-1)
@@ -78,7 +83,7 @@ function Header({ conversation: c, details, onToggleDetails, lastMessage, marks 
     }
     if (!lastMessage) return update({ status: 'closed' })
     if (marks.some((k) => k.kind === 'close' && k.message_id === lastMessage.id)) return update({ status: 'closed' })
-    await run(sb.from('chat_marks').insert({ conversation_id: c.id, message_id: lastMessage.id, kind: 'close' }))
+    setResolving(true)
   }
 
   return (
@@ -112,8 +117,9 @@ function Header({ conversation: c, details, onToggleDetails, lastMessage, marks 
         )}
       </Menu>
 
-      <Button icon={closed ? undefined : Check} onClick={toggleClosed}>{closed ? 'Reopen' : 'Close'}</Button>
+      <Button icon={closed ? undefined : Check} onClick={toggleClosed}>{closed ? 'Reopen' : 'Resolve'}</Button>
       <Button variant="ghost" icon={PanelRight} aria-label="Details" aria-pressed={details} onClick={onToggleDetails} className={cx(details && '!text-fg')} />
+      {resolving && lastMessage && <ResolveDialog conversationId={c.id} messageId={lastMessage.id} onClose={() => setResolving(false)} />}
     </header>
   )
 }
@@ -169,6 +175,10 @@ export function Thread({ conversationId, messages, marks = [], earlier, readOnly
   const { byId } = useTeam()
   const [menu, setMenu] = useState<{ x: number; y: number; message: Message } | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
+  // Naming a topic: resolving at a message (from the right-click menu), or renaming one already resolved.
+  const [resolving, setResolving] = useState<{ messageId: string; mark?: ChatMark } | null>(null)
+  const partialStart = Boolean(earlier)
+  const topics = useMemo(() => topicsOf(messages, marks, partialStart), [messages, marks, partialStart])
   const box = useRef<HTMLDivElement>(null)
   const fromBottom = useRef<number | null>(null)
   const first = messages[0]?.id
@@ -238,16 +248,43 @@ export function Thread({ conversationId, messages, marks = [], earlier, readOnly
                   onContextMenu={readOnly ? undefined : (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, message: m }) }}
                 />
               )}
-            {own.filter((k) => k.kind === 'close').map((k) => <Divider key={k.id} icon={CircleCheck} mark={k}>Closed</Divider>)}
+            {own.filter((k) => k.kind === 'close').map((k) => (
+              <TopicLine key={k.id} mark={k} info={topics.get(k.id) ?? EMPTY_TOPIC} onEdit={readOnly ? undefined : () => setResolving({ messageId: k.message_id, mark: k })} />
+            ))}
           </Fragment>
         )
       })}
-      {menu && <MarkMenu x={menu.x} y={menu.y} conversationId={conversationId} message={menu.message} marks={marks} onClose={closeMenu} />}
+      {menu && <MarkMenu x={menu.x} y={menu.y} conversationId={conversationId} message={menu.message} marks={marks} onClose={closeMenu} onResolve={(messageId) => setResolving({ messageId })} />}
+      {resolving && <ResolveDialog conversationId={conversationId} messageId={resolving.messageId} mark={resolving.mark} onClose={() => setResolving(null)} />}
     </div>
   )
 }
 
-/** A line across the thread where a topic was closed or a new one started. */
+const EMPTY_TOPIC: TopicInfo = { partial: true, messagesIn: 0, messagesOut: 0, tagIds: [] }
+
+/** For each resolve mark: when its topic started, how many messages it had and which tags were marked in it. */
+function topicsOf(messages: Message[], marks: ChatMark[], partialStart: boolean) {
+  const out = new Map<string, TopicInfo>()
+  let info: TopicInfo = { partial: partialStart, messagesIn: 0, messagesOut: 0, tagIds: [] }
+  for (const m of messages) {
+    const own = marks.filter((k) => k.message_id === m.id)
+    if (own.some((k) => k.kind === 'reopen')) info = { partial: false, messagesIn: 0, messagesOut: 0, tagIds: [] }
+    if (m.sender_type !== 'system') {
+      info.startedAt ??= m.created_at
+      if (m.direction === 'in') info.messagesIn++
+      else info.messagesOut++
+    }
+    for (const k of own) if (k.kind === 'tag' && k.tag_id && !info.tagIds.includes(k.tag_id)) info.tagIds.push(k.tag_id)
+    const closes = own.filter((k) => k.kind === 'close')
+    if (closes.length) {
+      for (const k of closes) out.set(k.id, { ...info, tagIds: [...info.tagIds] })
+      info = { partial: false, messagesIn: 0, messagesOut: 0, tagIds: [] }
+    }
+  }
+  return out
+}
+
+/** A line across the thread where a new topic was started by hand. */
 function Divider({ icon: Icon, mark, children }: { icon: LucideIcon; mark: ChatMark; children: string }) {
   const { byId } = useTeam()
   const who = byId(mark.created_by)?.name.split(' ')[0]
@@ -264,7 +301,9 @@ function Divider({ icon: Icon, mark, children }: { icon: LucideIcon; mark: ChatM
 }
 
 /** Right-click on a message: end the topic here, start a new one here, or mark a stage (NDA, Interest …) or a "by message" tag (New Leads). */
-function MarkMenu({ x, y, conversationId, message, marks, onClose }: { x: number; y: number; conversationId: string; message: Message; marks: ChatMark[]; onClose: () => void }) {
+function MarkMenu({ x, y, conversationId, message, marks, onClose, onResolve }: {
+  x: number; y: number; conversationId: string; message: Message; marks: ChatMark[]; onClose: () => void; onResolve: (messageId: string) => void
+}) {
   const { tags, groups } = useTagBook()
   const stageGroups = groups.filter((g) => g.on_messages)
   const plainByMessage = tags.filter((t) => !t.group_id && t.on_messages)
@@ -279,13 +318,14 @@ function MarkMenu({ x, y, conversationId, message, marks, onClose }: { x: number
     onClose()
     const found = existing(kind, tagId)
     if (found) await run(sb.from('chat_marks').delete().eq('id', found.id))
+    else if (kind === 'close') onResolve(message.id) // the topic gets its title first
     else await run(sb.from('chat_marks').insert({ conversation_id: conversationId, message_id: message.id, kind, tag_id: tagId }))
   }
   const check = (on: unknown) => <Check size={14} strokeWidth={2} className={cx('ml-auto', !on && 'invisible')} />
 
   return (
     <ContextMenu x={x} y={y} onClose={onClose}>
-      <MenuItem icon={CircleCheck} onClick={() => toggle('close')}>Close here{check(existing('close'))}</MenuItem>
+      <MenuItem icon={CircleCheck} onClick={() => toggle('close')}>Resolve here{check(existing('close'))}</MenuItem>
       <MenuItem icon={RotateCcw} onClick={() => toggle('reopen')}>Reopen here{check(existing('reopen'))}</MenuItem>
       {sections.map(({ id, name, own }) => {
         return (

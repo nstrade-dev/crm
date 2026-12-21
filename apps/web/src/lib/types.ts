@@ -24,7 +24,10 @@ export interface Folder { id: string; name: string; position: number }
 export interface Tag { id: string; name: string; color: string; group_id: string | null; position: number; on_messages?: boolean }
 /** "Source", "Stage": a set of tags. `single`: one value per customer. `on_messages`: offered when right-clicking a message. */
 export interface TagGroup { id: string; name: string; color: string; single: boolean; on_messages: boolean; position: number }
-export interface ChatMark { id: string; conversation_id: string; message_id: string; kind: 'close' | 'reopen' | 'tag'; tag_id: string | null; created_by: string | null; created_at: string }
+/** `title`/`note`: on a close mark, what the topic that ended there was about. */
+export interface ChatMark { id: string; conversation_id: string; message_id: string; kind: 'close' | 'reopen' | 'tag'; tag_id: string | null; created_by: string | null; created_at: string; title?: string | null; note?: string | null }
+/** A ready-made topic title, offered when resolving a chat. */
+export interface TopicTemplate { id: string; title: string; position: number }
 export interface SourceCode { id: string; code: string; tag_ids: string[]; note: string; created_at: string }
 /** One chat on one day, from the day_report / chat_days functions. */
 export interface DayChat {

@@ -24,8 +24,9 @@ async function msg(conv: string, direction: 'in' | 'out', at: string, text = 'hi
   );
   return row.id as string;
 }
-const mark = (conv: string, message: string, kind: string, tag?: string) =>
-  as(pg, agent, () => rows(pg, `insert into chat_marks (conversation_id, message_id, kind, tag_id) values ($1, $2, $3, $4) returning id`, [conv, message, kind, tag ?? null]));
+/** A mark by a teammate; resolving ("close") always comes with a topic title. */
+const mark = (conv: string, message: string, kind: string, tag?: string, title = kind === 'close' ? 'Deposit question' : null) =>
+  as(pg, agent, () => rows(pg, `insert into chat_marks (conversation_id, message_id, kind, tag_id, title) values ($1, $2, $3, $4, $5) returning id`, [conv, message, kind, tag ?? null, title]));
 const status = async (conv: string) => (await one(`select status from conversations where id = $1`, [conv])).status;
 const contactTags = async (contact: string) => (await rows(pg, `select t.name from contact_tags ct join tags t on t.id = ct.tag_id where ct.contact_id = $1`, [contact])).map((r) => r.name as string).sort((x, y) => x.localeCompare(y, 'en', { sensitivity: 'base' }));
 const day = async (d: string, who = agent) => (await as(pg, who, () => rows(pg, `select day_report($1::date) as r`, [d])))[0].r;
@@ -105,7 +106,7 @@ test("a message can only be marked in its own chat, and only by the CRM team", a
   const b = await chat(7, 'Gi');
   const m = await msg(a.conv, 'in', '2026-12-15 12:00');
   await assert.rejects(mark(b.conv, m, 'close'), /another chat/);
-  await assert.rejects(as(pg, creator, () => rows(pg, `insert into chat_marks (conversation_id, message_id, kind) values ($1, $2, 'close')`, [a.conv, m])), /row-level security/);
+  await assert.rejects(as(pg, creator, () => rows(pg, `insert into chat_marks (conversation_id, message_id, kind, title) values ($1, $2, 'close', 'x')`, [a.conv, m])), /row-level security/);
 });
 
 test('a source code at the end of a message tags where the customer came from', async () => {
@@ -248,6 +249,23 @@ test('every CRM teammate can edit the report template, but no other setting', as
   assert.equal((await one(`select value #>> '{}' as v from settings where key = 'report.template'`)).v, 'Hi {{date}}');
   await assert.rejects(as(pg, agent, () => rows(pg, `insert into settings (key, value) values ('crm.day_end', '"22:00"') on conflict (key) do update set value = excluded.value`)), /row-level security|permission/);
   await assert.rejects(as(pg, creator, () => rows(pg, `insert into settings (key, value) values ('report.template', '"x"') on conflict (key) do update set value = excluded.value`)), /row-level security|permission/);
+});
+
+test('resolving needs a topic title, and the next message continues the same chat', async () => {
+  await pg.exec(`delete from chat_marks; delete from messages; delete from contact_tags; delete from conversations; delete from contacts`);
+  const { conv } = await chat(50, 'Titled');
+  const m = await msg(conv, 'in', '2026-12-15 10:00');
+  await assert.rejects(mark(conv, m, 'close', undefined, null), /title/);
+  await assert.rejects(mark(conv, m, 'close', undefined, '   '), /title/);
+  const [k] = await mark(conv, m, 'close', undefined, '  Deposit question ');
+  assert.equal((await one(`select title from chat_marks where id = $1`, [k.id])).title, 'Deposit question');
+  assert.equal(await status(conv), 'closed');
+  await msg(conv, 'in', '2026-12-16 09:00');
+  assert.equal(await status(conv), 'open');
+  assert.equal((await one(`select count(*)::int n from conversations where contact_id = (select contact_id from conversations where id = $1)`, [conv])).n, 1, 'still one chat');
+  // Templates: the team manages them; a creator cannot.
+  await as(pg, agent, () => rows(pg, `insert into topic_templates (title) values ('Bonus question')`));
+  await assert.rejects(as(pg, creator, () => rows(pg, `insert into topic_templates (title) values ('x')`)), /row-level security/);
 });
 
 test('reports are for the CRM team only', async () => {
