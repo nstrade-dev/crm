@@ -1,6 +1,6 @@
 // Tags: plain labels ("iseng") and labels inside a group ("Source · Instagram"), each with a colour from the preset palette.
 import { useState, type ReactNode } from 'react'
-import { Check, Plus, Trash2 } from 'lucide-react'
+import { Check, MessageSquare, Plus, Trash2 } from 'lucide-react'
 import { run, sb, useQ } from '@/lib/data'
 import type { Tag, TagGroup } from '@/lib/types'
 import { cx } from '@/lib/util'
@@ -23,13 +23,15 @@ export function useTagBook() {
   const groups = useTagGroups()
   const groupOf = (t: Tag) => groups.find((g) => g.id === t.group_id)
   const byId = (id: string) => tags.find((t) => t.id === id)
+  /** Marked on messages and counted on that message's day: the tag's own choice, or its group's. */
+  const byMessage = (t: Tag) => Boolean(t.on_messages || groupOf(t)?.on_messages)
   /** Plain tags first, then each group's tags, in their order. */
   const sorted = [...tags].sort((a, b) => {
     const ga = groupOf(a)?.position ?? -1
     const gb = groupOf(b)?.position ?? -1
     return ga - gb || (a.group_id ?? '').localeCompare(b.group_id ?? '') || a.position - b.position || a.name.localeCompare(b.name)
   })
-  return { tags: sorted, groups, groupOf, byId }
+  return { tags: sorted, groups, groupOf, byId, byMessage }
 }
 
 /** "Source · Instagram" as a coloured label; plain tags show just their name. */
@@ -88,12 +90,27 @@ function ColorDot({ value, onChange }: { value: string; onChange: (tone: Tone) =
   )
 }
 
-function TagRow({ tag, onDelete }: { tag: Tag; onDelete: () => void }) {
+function TagRow({ tag, onDelete, countable }: { tag: Tag; onDelete: () => void; countable?: boolean }) {
   const rename = (name: string) => name.trim() && name.trim() !== tag.name && run(sb.from('tags').update({ name: name.trim() }).eq('id', tag.id))
+  const on = Boolean(tag.on_messages)
   return (
     <div className="group flex items-center gap-1.5">
       <ColorDot value={tag.color} onChange={(color) => run(sb.from('tags').update({ color }).eq('id', tag.id))} />
       <Input defaultValue={tag.name} onBlur={(e) => rename(e.target.value)} onKeyDown={onEnter(() => (document.activeElement as HTMLElement)?.blur())} className="!h-9" />
+      {countable && (
+        <button
+          type="button"
+          aria-pressed={on}
+          title={on ? 'Marked on a message; counts on the day that message came in. Click to count it as a customer label.' : 'Count it by message: mark it on a message, and it counts on the day that message came in.'}
+          onClick={() => run(sb.from('tags').update({ on_messages: !on }).eq('id', tag.id))}
+          className={cx(
+            'inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[12px] whitespace-nowrap transition-all',
+            on ? 'border-line-strong bg-ink/[0.1] text-fg' : 'border-line text-muted opacity-0 group-hover:opacity-100 hover:text-fg focus-visible:opacity-100',
+          )}
+        >
+          <MessageSquare size={12} /> By message
+        </button>
+      )}
       <Button variant="ghost" size="sm" icon={Trash2} aria-label={`Delete ${tag.name}`} onClick={onDelete} className="opacity-0 group-hover:opacity-100 focus:opacity-100" />
     </div>
   )
@@ -134,6 +151,15 @@ function Block({ children }: { children: ReactNode }) {
 
 /** Every tag and group, in a side panel: rename, recolour, regroup, delete. */
 export function TagsSheet({ onClose }: { onClose: () => void }) {
+  return (
+    <Sheet title="Tags" onClose={onClose} width={520}>
+      <TagsEditor />
+    </Sheet>
+  )
+}
+
+/** Every tag and group: rename, recolour, regroup, delete, and how each one counts. In the Tags sheet and Settings → Tags. */
+export function TagsEditor() {
   const { tags, groups } = useTagBook()
   const [removing, setRemoving] = useState<{ table: 'tags' | 'tag_groups'; id: string; name: string } | null>(null)
   const [groupName, setGroupName] = useState('')
@@ -148,14 +174,18 @@ export function TagsSheet({ onClose }: { onClose: () => void }) {
   const plain = tags.filter((t) => !t.group_id)
 
   return (
-    <Sheet title="Tags" onClose={onClose} width={520}>
+    <div className="space-y-4">
       <p className="text-[13px] text-muted">
         A group holds related tags, like <span className="text-fg">Source</span> → Instagram, TikTok. Reports and the Calendar can count any of them.
       </p>
 
       <Block>
-        <div className="mb-1 text-[13px] font-medium">Plain tags</div>
-        {plain.map((t) => <TagRow key={t.id} tag={t} onDelete={() => setRemoving({ table: 'tags', id: t.id, name: t.name })} />)}
+        <div className="text-[13px] font-medium">Plain tags</div>
+        <div className="mb-1.5 text-[12px] text-muted">
+          A plain tag counts on every day the customer chats. Turn on <span className="text-fg">By message</span> for tags like New Leads:
+          you mark them on a message, and they count on the day that message came in.
+        </div>
+        {plain.map((t) => <TagRow key={t.id} tag={t} countable onDelete={() => setRemoving({ table: 'tags', id: t.id, name: t.name })} />)}
         <AddTag count={plain.length} />
       </Block>
 
@@ -177,7 +207,7 @@ export function TagsSheet({ onClose }: { onClose: () => void }) {
               <AddTag group={g} count={own.length} />
               <div className="space-y-1 border-t border-line pt-2.5 pl-1">
                 <Setting label="One per customer" hint="Picking another replaces it, like a customer's source." on={g.single} onChange={(single) => update(g, { single })} />
-                <Setting label="Mark on messages" hint="Offered when right-clicking a message; counted on the day it was marked." on={g.on_messages} onChange={(on_messages) => update(g, { on_messages })} />
+                <Setting label="Mark on messages" hint="Offered when right-clicking a message; counts on the day that message came in." on={g.on_messages} onChange={(on_messages) => update(g, { on_messages })} />
               </div>
             </div>
           </Block>
@@ -192,7 +222,7 @@ export function TagsSheet({ onClose }: { onClose: () => void }) {
       {removing && (
         <Confirm title={`Delete ${removing.name}?`} onClose={() => setRemoving(null)} onConfirm={async () => { await run(sb.from(removing.table).delete().eq('id', removing.id)) }} />
       )}
-    </Sheet>
+    </div>
   )
 }
 
@@ -213,7 +243,7 @@ export function useShownTags(scope: string): [string[], (ids: string[]) => void]
       return null
     }
   })
-  const fallback = tags.filter((t) => groups.find((g) => g.id === t.group_id)?.on_messages).map((t) => t.id)
+  const fallback = tags.filter((t) => t.on_messages || groups.find((g) => g.id === t.group_id)?.on_messages).map((t) => t.id)
   const value = (saved ?? fallback).filter((id) => tags.length === 0 || tags.some((t) => t.id === id))
   const set = (ids: string[]) => {
     setSaved(ids)

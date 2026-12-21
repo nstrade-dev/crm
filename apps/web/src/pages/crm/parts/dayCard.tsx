@@ -1,13 +1,16 @@
-// What the Calendar shows for each day, picked by each person in a live preview:
+// What the Calendar shows for each day, one layout for the whole team, picked by an admin in a live preview:
 // - the day card on the calendar: one big number and up to 4 small ones;
 // - the summary when hovering a day: which numbers and tags, in what order (rows dragged into place).
-import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Eye, EyeOff, GripVertical, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { can, useMe } from '@/lib/auth'
+import { run, sb, useQ } from '@/lib/data'
 import { formatDay } from '@/lib/days'
+import { toast } from '@/lib/toast'
 import type { CalendarDay, Tag } from '@/lib/types'
 import { cx } from '@/lib/util'
 import { Button, Segmented, useEscape } from '@/ui'
-import { Swatch, useShownTags, useTagBook } from './tags'
+import { Swatch, useTagBook } from './tags'
 
 export const STATS = {
   chats: { label: 'Chats in', short: 'chats', of: (s: CalendarDay) => s.chats },
@@ -23,44 +26,27 @@ const STAT_KEYS = Object.keys(STATS) as StatKey[]
 /** One row of the card: a number ("chats") or a tag ("tag:<id>"). */
 export type Item = { key: string; label: string; short: string; tag?: Tag; group?: string; value: (s: CalendarDay) => number }
 
-const SUMMARY_STORE = 'calendar-card'
-const CELL_STORE = 'calendar-cell'
+// One layout for the whole team, kept in Settings: admins change it, every screen follows live.
+const SUMMARY_KEY = 'calendar.summary'
+const CELL_KEY = 'calendar.card'
 const SMALL_MAX = 4
 
-// One shared copy of each saved choice, so saving in Customize updates every day on the calendar at once.
-const listeners = new Set<() => void>()
-const subscribe = (fn: () => void) => {
-  listeners.add(fn)
-  return () => listeners.delete(fn)
+function useTeamChoice<T>(key: string): T | null {
+  const row = useQ<{ value: unknown } | null>(['settings', key], () => sb.from('settings').select('value').eq('key', key).maybeSingle())
+  return (row.data?.value as T | undefined) ?? null
 }
-function write(store: string, value: unknown) {
-  try {
-    if (value) localStorage.setItem(store, JSON.stringify(value))
-    else localStorage.removeItem(store)
-  } catch {
-    // Private browsing: nothing is kept.
-  }
-  listeners.forEach((fn) => fn())
-}
-/** The saved text of a choice; it only changes when that choice is saved. */
-const useRaw = (store: string) => useSyncExternalStore(subscribe, () => {
-  try {
-    return localStorage.getItem(store)
-  } catch {
-    return null
-  }
-})
-const parse = <T,>(raw: string | null): T | null => {
-  try {
-    return raw ? (JSON.parse(raw) as T) : null
-  } catch {
-    return null
-  }
+/** Saves the team's choice; null goes back to the starting layout. */
+async function saveTeamChoice(key: string, value: unknown) {
+  return value === null
+    ? run(sb.from('settings').delete().eq('key', key))
+    : run(sb.from('settings').upsert({ key, value }))
 }
 
 /** Every number and tag that can be shown, by key. */
 function useItemBook() {
-  const { tags, groupOf } = useTagBook()
+  const { tags, groupOf, byMessage } = useTagBook()
+  // Tags marked on messages (NDA, Interest …) are shown until the team picks its own.
+  const marked = tags.filter(byMessage).map((t) => `tag:${t.id}`)
   const item = (key: string): Item | undefined => {
     if (key in STATS) {
       const st = STATS[key as StatKey]
@@ -71,20 +57,19 @@ function useItemBook() {
   }
   const items = (keys: string[]) => keys.map(item).filter((i): i is Item => Boolean(i))
   const all = [...STAT_KEYS, ...tags.map((t) => `tag:${t.id}`)]
-  return { item, items, all }
+  return { item, items, all, marked }
 }
 
 export function useCardItems() {
   const book = useItemBook()
-  const [shownTags] = useShownTags('calendar')
-  const saved = parse<string[]>(useRaw(SUMMARY_STORE))
-  const defaults = [...STAT_KEYS, ...shownTags.map((id) => `tag:${id}`)]
+  const saved = useTeamChoice<string[]>(SUMMARY_KEY)
+  const defaults = [...STAT_KEYS, ...book.marked]
   const build = (keys: string[]) => ({
     shown: book.items(keys),
     hidden: book.items(book.all.filter((k) => !keys.includes(k))),
   })
-  const keys = build(saved ?? defaults).shown.map((i) => i.key)
-  return { ...build(keys), keys, defaults, build, save: (k: string[] | null) => write(SUMMARY_STORE, k) }
+  const keys = build(Array.isArray(saved) ? saved : defaults).shown.map((i) => i.key)
+  return { ...build(keys), keys, defaults, build, save: (k: string[] | null) => saveTeamChoice(SUMMARY_KEY, k) }
 }
 
 /** The day card on the calendar: one big number (or none) and a few small ones. */
@@ -92,12 +77,11 @@ export type Look = { main: string | null; small: string[] }
 
 export function useCellLook() {
   const book = useItemBook()
-  const [shownTags] = useShownTags('calendar')
-  const saved = parse<Look>(useRaw(CELL_STORE))
-  const defaults: Look = { main: 'chats', small: ['new_topics', ...shownTags.slice(0, SMALL_MAX - 1).map((id) => `tag:${id}`)] }
+  const saved = useTeamChoice<Look>(CELL_KEY)
+  const defaults: Look = { main: 'chats', small: ['new_topics', ...book.marked.slice(0, SMALL_MAX - 1)] }
   const build = (l: Look) => ({ main: l.main ? book.item(l.main) ?? null : null, small: book.items(l.small).slice(0, SMALL_MAX) })
-  const look = saved ?? defaults
-  return { ...build(look), look, defaults, build, all: book.items(book.all), save: (l: Look | null) => write(CELL_STORE, l) }
+  const look = saved && Array.isArray(saved.small) ? saved : defaults
+  return { ...build(look), look, defaults, build, all: book.items(book.all), save: (l: Look | null) => saveTeamChoice(CELL_KEY, l) }
 }
 
 /** What is written inside a day's card: the date, the big number, and the small numbers above 0. */
@@ -152,9 +136,11 @@ const EMPTY: CalendarDay = { day: '', chats: 0, new_topics: 0, closed: 0, messag
 
 /** The "Customize" button and its panel: live copies of the day card and the hover summary, edited in place. */
 export function CardSettings({ sample }: { sample?: CalendarDay }) {
+  const me = useMe()
   const card = useCardItems()
   const cell = useCellLook()
   const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
   const [view, setView] = useState<'card' | 'hover'>('card')
   const [cellDraft, setCellDraft] = useState<Look | null>(null) // unsaved day card changes; null = none yet
   const [draft, setDraft] = useState<string[] | null>(null) // unsaved summary changes; null = none yet
@@ -207,13 +193,22 @@ export function CardSettings({ sample }: { sample?: CalendarDay }) {
     if (e.key === 'ArrowUp' && at > 0) { e.preventDefault(); setDraft(move(key, at - 1)) }
     if (e.key === 'ArrowDown' && at < keys.length - 1) { e.preventDefault(); setDraft(move(key, at + 1)) }
   }
-  const saveNow = () => {
-    if (summaryDirty) card.save(same(keys, card.defaults) ? null : keys)
-    if (cellDirty) cell.save(sameLook(look, cell.defaults) ? null : look)
+  const saveNow = async () => {
+    setBusy(true)
+    const done = await Promise.all([
+      summaryDirty && card.save(same(keys, card.defaults) ? null : keys),
+      cellDirty && cell.save(sameLook(look, cell.defaults) ? null : look),
+    ])
+    setBusy(false)
+    if (done.includes(undefined)) return // the error is already shown
+    toast('Calendar updated for the whole team', 'ok')
     close()
   }
   const toggleSmall = (key: string) =>
     setCellDraft({ ...look, small: look.small.includes(key) ? look.small.filter((k) => k !== key) : [...look.small, key] })
+
+  // One layout for the team: only admins change it.
+  if (!can.admin(me.role)) return null
 
   return (
     <div ref={ref} className="relative">
@@ -228,7 +223,7 @@ export function CardSettings({ sample }: { sample?: CalendarDay }) {
               </Button>
             )}
           </div>
-          <div className="mb-3 px-1 text-[12px] text-faint">{view === 'card' ? 'The numbers on each day of the calendar' : 'Shown when you hover a day'}</div>
+          <div className="mb-3 px-1 text-[12px] text-faint">{view === 'card' ? 'The numbers on each day, for the whole team' : 'Shown when hovering a day, for the whole team'}</div>
 
           {view === 'card' ? (
             <>
@@ -328,7 +323,7 @@ export function CardSettings({ sample }: { sample?: CalendarDay }) {
           <div className="mt-4 flex items-center justify-end gap-2 border-t border-line pt-3">
             {dirty && <span className="mr-auto text-[12px] text-faint">Unsaved changes</span>}
             <Button size="sm" variant="ghost" onClick={close}>{dirty ? 'Cancel' : 'Close'}</Button>
-            <Button size="sm" variant="primary" onClick={saveNow} disabled={!dirty}>Save</Button>
+            <Button size="sm" variant="primary" busy={busy} onClick={saveNow} disabled={!dirty}>Save</Button>
           </div>
         </div>
       )}

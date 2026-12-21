@@ -3,6 +3,7 @@ import { ArrowUp, Check, CircleCheck, File as FileIcon, PanelRight, Paperclip, R
 import { keepPreviousData } from '@tanstack/react-query'
 import { useMe, useTeam } from '@/lib/auth'
 import { run, runJob, sb, unwrap, useQ } from '@/lib/data'
+import { dayOf, formatDay, useDayClock } from '@/lib/days'
 import type { Live } from '@/lib/live'
 import { toast } from '@/lib/toast'
 import type { AiMode, ChatMark, Conversation, Media, Message, Template } from '@/lib/types'
@@ -30,15 +31,28 @@ export function Chat({ conversation: c, details, onToggleDetails }: { conversati
   const loaded = messages.data ?? []
   const marks = useMarks(c.id)
   const lastMessage = loaded.findLast((m) => m.sender_type !== 'system')
+  const [focus, setFocus] = useState<string | null>(null)
+
+  /** Scrolls to a tagged message, loading older messages first when it is further back. */
+  async function jumpTo(messageId: string, at: string) {
+    if (!loaded.some((m) => m.id === messageId)) {
+      const { count } = await sb.from('messages').select('id', { count: 'exact', head: true }).eq('conversation_id', c.id).gte('created_at', at)
+      setLimit((n) => Math.max(n, (count ?? 0) + 10))
+    }
+    setFocus(messageId)
+  }
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <Header conversation={c} details={details} onToggleDetails={onToggleDetails} lastMessage={lastMessage} marks={marks} />
+      <TagBar marks={marks} messages={loaded} onJump={jumpTo} />
       {messages.isLoading ? <div className="flex-1"><Spinner /></div> : (
         <Thread
           conversationId={c.id}
           messages={loaded}
           marks={marks}
+          focus={focus}
+          onFocused={() => setFocus(null)}
           earlier={loaded.length >= limit ? { loading: messages.isPlaceholderData, load: () => setLimit((n) => n + PAGE) } : undefined}
         />
       )}
@@ -104,6 +118,41 @@ function Header({ conversation: c, details, onToggleDetails, lastMessage, marks 
   )
 }
 
+/** Under the chat's header: every tagged message in this chat, oldest first. Click one to scroll to it. */
+function TagBar({ marks, messages, onJump }: { marks: ChatMark[]; messages: Message[]; onJump: (messageId: string, at: string) => void }) {
+  const { byId: tagById } = useTagBook()
+  const { tz, shift } = useDayClock()
+  const tagged = marks.filter((k) => k.kind === 'tag' && tagById(k.tag_id ?? ''))
+  // When each tagged message came in; older ones may not be loaded in the thread yet.
+  const ids = [...new Set(tagged.map((k) => k.message_id))].sort()
+  const times = useQ<{ id: string; created_at: string }[]>(['chat_marks', 'times', ids.join(',')], () => sb.from('messages').select('id, created_at').in('id', ids), {
+    enabled: ids.length > 0,
+    staleTime: Infinity,
+  })
+  const at = (id: string) => messages.find((m) => m.id === id)?.created_at ?? times.data?.find((m) => m.id === id)?.created_at
+  if (!tagged.length) return null
+  const list = tagged.map((k) => ({ mark: k, tag: tagById(k.tag_id ?? '')!, at: at(k.message_id) })).sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''))
+
+  return (
+    <div className="flex h-10 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-line px-6 [scrollbar-width:none]">
+      {list.map(({ mark: k, tag, at }) => (
+        <button
+          key={k.id}
+          disabled={!at}
+          onClick={() => at && onJump(k.message_id, at)}
+          title={at ? `Go to the message · ${fullTime(at)}` : undefined}
+          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] whitespace-nowrap text-muted transition-colors hover:border-line-strong hover:text-fg disabled:opacity-50"
+        >
+          <Swatch tone={tag.color} />
+          <span className="text-fg">{tag.name}</span>
+          {/* The day it counts for in reports, which follows the team's day end (22:30 can be the next day). */}
+          {at && <span className="text-faint tabular-nums">{formatDay(dayOf(at, tz, shift), { day: 'numeric', month: 'short' })}</span>}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /** The marks in one chat, kept live. */
 export function useMarks(conversationId: string): ChatMark[] {
   return useQ<ChatMark[]>(['chat_marks', conversationId], () => sb.from('chat_marks').select().eq('conversation_id', conversationId).order('created_at'), {
@@ -112,8 +161,10 @@ export function useMarks(conversationId: string): ChatMark[] {
 }
 
 /** The messages of a chat. Right-click a message to mark it, unless `readOnly`. */
-export function Thread({ conversationId, messages, marks = [], earlier, readOnly }: {
+export function Thread({ conversationId, messages, marks = [], earlier, readOnly, focus, onFocused }: {
   conversationId: string; messages: Message[]; marks?: ChatMark[]; earlier?: { loading: boolean; load: () => void }; readOnly?: boolean
+  /** A message to scroll to and highlight briefly, once it is loaded. */
+  focus?: string | null; onFocused?: () => void
 }) {
   const { byId } = useTeam()
   const [menu, setMenu] = useState<{ x: number; y: number; message: Message } | null>(null)
@@ -134,6 +185,22 @@ export function Thread({ conversationId, messages, marks = [], earlier, readOnly
     el.scrollTop = el.scrollHeight - fromBottom.current
     fromBottom.current = null
   }, [first])
+
+  // Scroll to the message asked for (from the tag bar) as soon as it is in the thread, and light it up for a moment.
+  const [flash, setFlash] = useState<string | null>(null)
+  useEffect(() => {
+    if (!focus) return
+    const el = box.current?.querySelector(`[data-message="${focus}"]`)
+    if (!el) return
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    setFlash(focus)
+    onFocused?.()
+  }, [focus, messages, onFocused])
+  useEffect(() => {
+    if (!flash) return
+    const t = setTimeout(() => setFlash(null), 1800)
+    return () => clearTimeout(t)
+  }, [flash])
 
   function loadEarlier() {
     if (box.current) fromBottom.current = box.current.scrollHeight - box.current.scrollTop
@@ -167,6 +234,7 @@ export function Thread({ conversationId, messages, marks = [], earlier, readOnly
                   author={byId(m.sender_id)?.name}
                   tagMarks={own.filter((k) => k.kind === 'tag')}
                   marked={Boolean(menu && menu.message.id === m.id)}
+                  flash={flash === m.id}
                   onContextMenu={readOnly ? undefined : (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, message: m }) }}
                 />
               )}
@@ -195,10 +263,15 @@ function Divider({ icon: Icon, mark, children }: { icon: LucideIcon; mark: ChatM
   )
 }
 
-/** Right-click on a message: end the topic here, start a new one here, or mark a stage (NDA, Interest …). */
+/** Right-click on a message: end the topic here, start a new one here, or mark a stage (NDA, Interest …) or a "by message" tag (New Leads). */
 function MarkMenu({ x, y, conversationId, message, marks, onClose }: { x: number; y: number; conversationId: string; message: Message; marks: ChatMark[]; onClose: () => void }) {
   const { tags, groups } = useTagBook()
   const stageGroups = groups.filter((g) => g.on_messages)
+  const plainByMessage = tags.filter((t) => !t.group_id && t.on_messages)
+  const sections = [
+    ...(plainByMessage.length ? [{ id: 'plain', name: 'Tags', own: plainByMessage }] : []),
+    ...stageGroups.map((g) => ({ id: g.id, name: g.name, own: tags.filter((t) => t.group_id === g.id) })),
+  ].filter((x) => x.own.length)
   const own = marks.filter((k) => k.message_id === message.id)
   const existing = (kind: ChatMark['kind'], tagId: string | null = null) => own.find((k) => k.kind === kind && k.tag_id === tagId)
 
@@ -214,13 +287,11 @@ function MarkMenu({ x, y, conversationId, message, marks, onClose }: { x: number
     <ContextMenu x={x} y={y} onClose={onClose}>
       <MenuItem icon={CircleCheck} onClick={() => toggle('close')}>Close here{check(existing('close'))}</MenuItem>
       <MenuItem icon={RotateCcw} onClick={() => toggle('reopen')}>Reopen here{check(existing('reopen'))}</MenuItem>
-      {stageGroups.map((g) => {
-        const own = tags.filter((t) => t.group_id === g.id)
-        if (!own.length) return null
+      {sections.map(({ id, name, own }) => {
         return (
-          <Fragment key={g.id}>
+          <Fragment key={id}>
             <MenuDivider />
-            {stageGroups.length > 1 && <MenuLabel>{g.name}</MenuLabel>}
+            {sections.length > 1 && <MenuLabel>{name}</MenuLabel>}
             {own.map((t) => (
               <MenuItem key={t.id} onClick={() => toggle('tag', t.id)}>
                 <span className="flex w-[15px] justify-center"><Swatch tone={t.color} /></span>
@@ -234,8 +305,8 @@ function MarkMenu({ x, y, conversationId, message, marks, onClose }: { x: number
   )
 }
 
-function Bubble({ message: m, author, tagMarks = [], marked, onContextMenu }: {
-  message: Message; author?: string; tagMarks?: ChatMark[]; marked?: boolean; onContextMenu?: (e: MouseEvent) => void
+function Bubble({ message: m, author, tagMarks = [], marked, flash, onContextMenu }: {
+  message: Message; author?: string; tagMarks?: ChatMark[]; marked?: boolean; flash?: boolean; onContextMenu?: (e: MouseEvent) => void
 }) {
   const { byId: tagById, groupOf } = useTagBook()
   const { byId } = useTeam()
@@ -244,7 +315,7 @@ function Bubble({ message: m, author, tagMarks = [], marked, onContextMenu }: {
   const retry = () => run(sb.from('messages').update({ status: 'pending', error: null }).eq('id', m.id))
 
   return (
-    <div className={cx('flex flex-col', out ? 'items-end' : 'items-start')}>
+    <div data-message={m.id} className={cx('flex flex-col', out ? 'items-end' : 'items-start')}>
       <div
         title={[author, fullTime(m.created_at)].filter(Boolean).join(' · ')}
         onContextMenu={onContextMenu}
@@ -253,6 +324,7 @@ function Bubble({ message: m, author, tagMarks = [], marked, onContextMenu }: {
           out ? 'rounded-br-md bg-ink/[0.13]' : 'rounded-bl-md bg-ink/[0.07]',
           m.status === 'pending' && 'opacity-60',
           marked && 'ring-1 ring-line-strong',
+          flash && 'ring-2 ring-info',
         )}
       >
         {m.media && <Attachment media={m.media} spaced={Boolean(m.text)} />}

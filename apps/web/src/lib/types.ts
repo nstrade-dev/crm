@@ -20,7 +20,8 @@ export interface Bot {
   description: string; about: string; commands: { command: string; description: string }[]; ai_mode: AiMode; created_at: string
 }
 export interface Folder { id: string; name: string; position: number }
-export interface Tag { id: string; name: string; color: string; group_id: string | null; position: number }
+/** `on_messages`: a plain tag marked on a message ("New Leads"), counted on the day that message came in. */
+export interface Tag { id: string; name: string; color: string; group_id: string | null; position: number; on_messages?: boolean }
 /** "Source", "Stage": a set of tags. `single`: one value per customer. `on_messages`: offered when right-clicking a message. */
 export interface TagGroup { id: string; name: string; color: string; single: boolean; on_messages: boolean; position: number }
 export interface ChatMark { id: string; conversation_id: string; message_id: string; kind: 'close' | 'reopen' | 'tag'; tag_id: string | null; created_by: string | null; created_at: string }

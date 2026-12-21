@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { Check, ChevronLeft, ChevronRight, Copy, Pencil } from 'lucide-react'
 import { can, useMe, useTeam } from '@/lib/auth'
 import { run, sb, useQ } from '@/lib/data'
-import { addDays, formatDay, todayIn, useDayReport, useTimezone } from '@/lib/days'
+import { addDays, formatDay, todayIn, useDayClock, useDayReport } from '@/lib/days'
 import { renderReport, VARIABLES } from '@/lib/report'
 import { toast } from '@/lib/toast'
 import type { DayChat } from '@/lib/types'
@@ -127,7 +127,7 @@ export default function DailyReport({ day, tz }: { day: string; tz: string }) {
   )
 }
 
-/** The report message: filled from the day's numbers, copied in one click. Admins edit the template. */
+/** The report message: filled from the day's numbers, copied in one click. Anyone on the CRM team edits the template. */
 function ReportCard({ day }: { day: string }) {
   const me = useMe()
   const report = useDayReport(day)
@@ -186,7 +186,7 @@ function ReportCard({ day }: { day: string }) {
     <Card className="px-5 py-4">
       <div className="mb-3 flex items-center gap-2">
         <h2 className="mr-auto font-medium">Report</h2>
-        {!editing && can.admin(me.role) && <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setDraft(template)}>Edit</Button>}
+        {!editing && can.crm(me.role) && <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setDraft(template)}>Edit</Button>}
         {!editing && <Button size="sm" variant="primary" icon={copied ? Check : Copy} onClick={copy} disabled={!out?.text}>{copied ? 'Copied' : 'Copy'}</Button>}
       </div>
 
@@ -263,8 +263,10 @@ function Chip({ code, hint, onClick, children }: { code: string; hint?: string; 
 }
 
 export function useReportDay() {
-  const tz = useTimezone()
-  const today = todayIn(tz)
-  const [day, setDay] = useState(today)
+  const { tz, shift } = useDayClock()
+  const today = todayIn(tz, shift)
+  // Until a day is picked, follow today (it can move once the team's day end has loaded, or at the day's end).
+  const [picked, setDay] = useState<string | null>(null)
+  const day = picked ?? today
   return { tz, today, day, setDay, label: formatDay(day, { weekday: 'long', day: 'numeric', month: 'long' }) }
 }

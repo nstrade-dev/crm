@@ -192,6 +192,64 @@ test('day numbers: chats, new topics, tickets, and tags counted the right way', 
   assert.equal((await calendar('2026-12-16', '2026-12-16'))[0].tags[iseng], 1, 'a tag added today does not change an earlier day');
 });
 
+test('the day can end before or after midnight', async () => {
+  await pg.exec(`delete from chat_marks; delete from messages; delete from contact_tags; delete from conversations; delete from contacts; delete from tickets`);
+  const a = await chat(30, 'Late');
+  await msg(a.conv, 'in', '2026-12-15 21:30');   // before 22:00: the 15th
+  await msg(a.conv, 'in', '2026-12-15 22:30');   // after 22:00: the 16th
+  const b = await chat(31, 'Night owl');
+  await msg(b.conv, 'in', '2026-12-16 01:30');
+  await pg.query(`insert into tickets (title, created_at) values ('t', ('2026-12-15 23:00'::timestamp at time zone 'Asia/Jakarta'))`);
+  const numbers = async () => (await calendar('2026-12-15', '2026-12-16')).map((d: any) => [d.chats, d.messages_in, d.tickets])
+  const setEnd = (v: string) => pg.query(`update settings set value = to_jsonb($1::text) where key = 'crm.day_end'`, [v]);
+
+  assert.deepEqual(await numbers(), [[1, 2, 1], [1, 1, 0]], 'midnight by default');
+
+  await setEnd('22:00');
+  assert.deepEqual(await numbers(), [[1, 1, 0], [2, 2, 1]], 'after 22:00 counts for the next day');
+  const d16 = await day('2026-12-16');
+  assert.equal(d16.tickets, 1);
+  assert.equal(d16.chats.find((c: any) => c.contact.name === 'Late').messages_in, 1);
+  assert.equal(d16.chats.find((c: any) => c.contact.name === 'Late').new_topic, false, 'the 21:30 message started the topic the day before');
+
+  await setEnd('02:00');
+  assert.deepEqual(await numbers(), [[2, 3, 1], [0, 0, 0]], 'before 02:00 still counts for the day before');
+
+  await setEnd('00:00');
+});
+
+test('a plain tag set to count by message counts on the day of its message', async () => {
+  await pg.exec(`delete from chat_marks; delete from messages; delete from contact_tags; delete from conversations; delete from contacts; delete from tickets`);
+  const leads = (await one(`insert into tags (name, color, on_messages) values ('New Leads', 'blue', true) returning id`)).id as string;
+  const iseng = await tagId('iseng');
+  // Marked on a message late on the 15th; the customer writes again on the 16th.
+  const a = await chat(40, 'Marked');
+  const a1 = await msg(a.conv, 'in', '2026-12-15 21:50');
+  await mark(a.conv, a1, 'tag', leads);
+  await msg(a.conv, 'in', '2026-12-16 10:00');
+  // Given from the profile at 00:30 on the 16th, after a 21:50 message on the 15th.
+  const b = await chat(41, 'Profile');
+  await msg(b.conv, 'in', '2026-12-15 21:50');
+  await pg.query(`insert into contact_tags (contact_id, tag_id, created_at) values ($1, $2, ('2026-12-16 00:30'::timestamp at time zone 'Asia/Jakarta'))`, [b.contact, leads]);
+  await msg(b.conv, 'in', '2026-12-16 09:00');
+  // A plain tag without it still counts every day the customer chats.
+  await pg.query(`insert into contact_tags (contact_id, tag_id, created_at) values ($1, $2, ('2026-12-15 22:00'::timestamp at time zone 'Asia/Jakarta'))`, [a.contact, iseng]);
+
+  const [d15, d16] = await calendar('2026-12-15', '2026-12-16');
+  assert.equal(d15.tags[leads], 2, 'both count on the day their message came in');
+  assert.equal(d16.tags[leads], undefined, '…and not again the next day');
+  assert.equal(d15.tags[iseng], 1);
+  assert.equal(d16.tags[iseng], 1);
+  await pg.query(`delete from tags where id = $1`, [leads]);
+});
+
+test('every CRM teammate can edit the report template, but no other setting', async () => {
+  await as(pg, agent, () => rows(pg, `insert into settings (key, value) values ('report.template', '"Hi {{date}}"') on conflict (key) do update set value = excluded.value`));
+  assert.equal((await one(`select value #>> '{}' as v from settings where key = 'report.template'`)).v, 'Hi {{date}}');
+  await assert.rejects(as(pg, agent, () => rows(pg, `insert into settings (key, value) values ('crm.day_end', '"22:00"') on conflict (key) do update set value = excluded.value`)), /row-level security|permission/);
+  await assert.rejects(as(pg, creator, () => rows(pg, `insert into settings (key, value) values ('report.template', '"x"') on conflict (key) do update set value = excluded.value`)), /row-level security|permission/);
+});
+
 test('reports are for the CRM team only', async () => {
   assert.deepEqual(await day('2026-12-16', creator), {});
   await assert.rejects(as(pg, 'anon', () => rows(pg, `select day_report('2026-12-16')`)), /permission denied/);

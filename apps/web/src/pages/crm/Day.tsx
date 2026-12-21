@@ -4,7 +4,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ChevronLeft, ChevronRight, MessageCircle } from 'lucide-react'
 import { sb, useQ } from '@/lib/data'
 import type { Live } from '@/lib/live'
-import { addDays, dayRange, formatDay, todayIn, useDayReport, useTimezone } from '@/lib/days'
+import { addDays, dayRange, formatDay, todayIn, useDayClock, useDayReport } from '@/lib/days'
 import type { DayChat, Message } from '@/lib/types'
 import { cx } from '@/lib/util'
 import { Avatar, Button, Empty, Spinner } from '@/ui'
@@ -16,8 +16,8 @@ import { TagPill, useTagBook } from './parts/tags'
 export default function Day() {
   const { day = '' } = useParams()
   const navigate = useNavigate()
-  const tz = useTimezone()
-  const today = todayIn(tz)
+  const { tz, shift } = useDayClock()
+  const today = todayIn(tz, shift)
   const report = useDayReport(day)
   const filters = useDayFilters()
   const [params] = useSearchParams()
@@ -56,7 +56,7 @@ export default function Day() {
             {chats.length === 0 && <div className="px-3 py-10 text-center text-muted">{filters.active ? 'No chats match' : 'No chats this day'}</div>}
             {chats.map((c) => <ChatRow key={c.conversation_id} chat={c} tz={tz} active={c.conversation_id === current?.conversation_id} onClick={() => setPicked(c.conversation_id)} />)}
           </div>
-          {current ? <DayThread key={current.conversation_id + day} chat={current} day={day} tz={tz} /> : <div className="flex-1"><Empty>Pick a chat</Empty></div>}
+          {current ? <DayThread key={current.conversation_id + day} chat={current} day={day} tz={tz} shift={shift} /> : <div className="flex-1"><Empty>Pick a chat</Empty></div>}
         </div>
       )}
     </div>
@@ -91,10 +91,10 @@ function ChatRow({ chat: c, tz, active, onClick }: { chat: DayChat; tz: string; 
   )
 }
 
-function DayThread({ chat: c, day, tz }: { chat: DayChat; day: string; tz: string }) {
+function DayThread({ chat: c, day, tz, shift }: { chat: DayChat; day: string; tz: string; shift: number }) {
   const navigate = useNavigate()
-  const { from, to } = dayRange(day, tz)
-  const messages = useQ<Message[]>(['messages', c.conversation_id, 'day', day], () =>
+  const { from, to } = dayRange(day, tz, shift)
+  const messages = useQ<Message[]>(['messages', c.conversation_id, 'day', day, shift], () =>
     sb.from('messages').select().eq('conversation_id', c.conversation_id).gte('created_at', from).lt('created_at', to).order('created_at'), {
     meta: {
       live: {

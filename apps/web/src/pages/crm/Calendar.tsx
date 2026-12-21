@@ -3,10 +3,11 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { sb, useQ } from '@/lib/data'
-import { addDays, formatDay, todayIn, useTimezone, weekdayIndex } from '@/lib/days'
+import { addDays, DAY_TABLES, formatDay, todayIn, useDayClock, weekdayIndex } from '@/lib/days'
 import type { CalendarDay } from '@/lib/types'
 import { cx } from '@/lib/util'
 import { Button, Page, Spinner } from '@/ui'
+import { DayEndSetting } from './parts/dayEnd'
 import { CardRows, CardSettings, CellFace, useCardItems, useCellLook, type Item } from './parts/dayCard'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -25,15 +26,16 @@ function shiftMonth(month: string, n: number): string {
 }
 
 export default function Calendar() {
-  const tz = useTimezone()
-  const today = todayIn(tz)
+  const { tz, shift } = useDayClock()
+  const today = todayIn(tz, shift)
   const navigate = useNavigate()
-  const [month, setMonth] = useState(today.slice(0, 7))
+  const [picked, setMonth] = useState<string | null>(null)
+  const month = picked ?? today.slice(0, 7)
   const { shown } = useCardItems()
   const { main, small } = useCellLook()
   const days = useMemo(() => gridFor(month), [month])
 
-  const stats = useQ<CalendarDay[]>(['calendar_stats', days[0], days[41]], () => sb.rpc('calendar_stats', { p_from: days[0], p_to: days[41] }), {
+  const stats = useQ<CalendarDay[]>([`calendar_stats+${DAY_TABLES}`, days[0], days[41]], () => sb.rpc('calendar_stats', { p_from: days[0], p_to: days[41] }), {
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
     placeholderData: (prev) => prev,
@@ -57,7 +59,10 @@ export default function Calendar() {
         </div>
       }
       actions={
-        <CardSettings sample={sample} />
+        <div className="flex items-center gap-2">
+          <DayEndSetting />
+          <CardSettings sample={sample} />
+        </div>
       }
     >
       {!stats.data ? <Spinner /> : (
