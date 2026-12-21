@@ -12,7 +12,7 @@ One dashboard for the business: a Telegram CRM, link tracking, an AI content stu
                           ├─ AI: Claude Code · OpenCode · Antigravity · OpenRouter
                           └─ video / image rendering, schedules, workflows
                                                               │
- Telegram  ◄──────────►  Reactor (same VPS, own service)  ────┘
+ Telegram  ◄──────────►  Reactor (Windows VPS, own service)  ─┘
                           ├─ Telegram user accounts that react to posts (Bot → Reaction)
                           └─ the same accounts guarding groups (Bot → Security)
 ```
@@ -21,11 +21,12 @@ One dashboard for the business: a Telegram CRM, link tracking, an AI content stu
 - **Database** (`supabase/migrations`) — the single source of truth, including who may see what.
 - **Engine** (`apps/engine`) — the worker. It needs no open ports: it watches the database for work
   (a message to send, a video to make) and writes the result back. Install it on any machine with `install.sh`.
-- **Reactor** (`apps/engine/src/reaction`) — a second, separate service for *Bot → Reaction*: it keeps your Telegram
-  accounts connected and reacts to new posts in the chats you choose. `install.sh` sets it up next to the engine
-  (`nst-reactor`), so a problem in one never stops the other. The same service runs *Bot → Security*: an account that
-  is an admin in a group deletes messages / kicks / bans by name and word rules and reports to a team account.
-  Each page's **!** button has the step-by-step guide.
+- **Reactor** (`apps/engine/src/reaction`) — a separate service for *Bot → Reaction* and *Bot → Security*: it keeps your
+  Telegram accounts connected, reacts to new posts, and guards groups (deletes / kicks / bans by name and word rules,
+  then reports to a team account). It normally runs on the **Windows VPS** next to the other Telegram-account bots:
+  `npm run pack:reactor` builds `dist/ns-trade-reactor.zip` (one self-contained file plus `install.bat`, which sets up
+  the `NSTradeReactor` service). To run it on a Linux machine instead: `bash install.sh --reactor`. Run only one Reactor;
+  a second one waits. Each page's **!** button has the step-by-step guide.
 
 ## Setup
 
@@ -40,7 +41,7 @@ bash install.sh
 ```
 
 It installs what is missing (Node, ffmpeg, Chrome), asks for the Supabase URL and `service_role` key,
-and keeps the engine and the Reactor running in the background. Sign in once to each AI tool you want to use
+and keeps the engine running in the background. Sign in once to each AI tool you want to use
 (`claude`, `opencode`, `agy`) on that machine.
 
 **3. Dashboard**

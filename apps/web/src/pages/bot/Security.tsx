@@ -67,7 +67,7 @@ export default function Security() {
       }
       actions={
         <>
-          <button onClick={() => setGuide(reactor.online ? 'dashboard' : 'vps')} className="mr-1 flex h-9 items-center gap-2 rounded-full px-3 text-[13px] text-muted transition-colors hover:bg-ink/[0.05] hover:text-fg">
+          <button title={reactor.online && reactor.host ? `Running on ${reactor.host}` : undefined} onClick={() => setGuide(reactor.online ? 'dashboard' : 'vps')} className="mr-1 flex h-9 items-center gap-2 rounded-full px-3 text-[13px] text-muted transition-colors hover:bg-ink/[0.05] hover:text-fg">
             <Dot tone={reactor.loading ? 'gray' : reactor.online ? 'green' : 'red'} />
             {reactor.online ? 'Reactor online' : 'Reactor offline'}
           </button>

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # NS Trade engine installer. Run it from the project folder on the machine that will do the work:
-#   bash install.sh
+#   bash install.sh             the engine
+#   bash install.sh --reactor   the engine and, on this same machine, the Reactor (Bot → Reaction / Security)
+# The Reactor usually runs on the Windows VPS instead (npm run pack:reactor builds its installer). Run only one.
 # Safe to run again at any time: it only fills in what is missing.
 set -euo pipefail
 
@@ -8,6 +10,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="$ROOT/apps/engine/.env"
 SERVICE=alto-engine
 REACTOR=nst-reactor
+WITH_REACTOR=""
+for arg in "$@"; do if [ "$arg" = "--reactor" ]; then WITH_REACTOR=1; fi; done
 OS="$(uname -s)"
 
 say()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
@@ -130,7 +134,7 @@ ai_tool "Antigravity" agy      "see https://antigravity.google/docs/cli/"       
 echo "  Sign in as the user \"$RUN_USER\": the engine runs as that user and reuses those logins."
 
 # ── 5. Keep it running ──────────────────────────────────────────────────────
-say "5/5  Running the engine and the Reactor"
+say "5/5  Running the engine${WITH_REACTOR:+ and the Reactor}"
 NPM_BIN="$(command -v npm)"
 # Two background services: the engine (CRM, content, workflows) and the Reactor (Bot → Reaction accounts).
 # They run apart so a Telegram hiccup in one never stops the other.
@@ -158,19 +162,24 @@ UNIT
 if [ "$OS" = "Linux" ] && have systemctl && [ -d /run/systemd/system ] && can_root; then
   RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
   service "$SERVICE" "NS Trade engine" start:engine
-  service "$REACTOR" "NS Trade Reactor (reaction accounts)" start:reactor
+  units="$SERVICE"
+  if [ -n "$WITH_REACTOR" ]; then
+    service "$REACTOR" "NS Trade Reactor (reaction accounts)" start:reactor
+    units="$SERVICE $REACTOR"
+  fi
   $SUDO systemctl daemon-reload
-  for unit in "$SERVICE" "$REACTOR"; do
+  for unit in $units; do
     $SUDO systemctl enable "$unit" >/dev/null 2>&1
     $SUDO systemctl restart "$unit"
   done
-  ok "Engine and Reactor are running in the background and start again after a reboot"
-  echo "  Live log:  ${SUDO:+sudo }journalctl -u $SERVICE -f      (Reactor: ${SUDO:+sudo }journalctl -u $REACTOR -f)"
-  echo "  Restart:   ${SUDO:+sudo }systemctl restart $SERVICE    (Reactor: ${SUDO:+sudo }systemctl restart $REACTOR)"
+  ok "Running in the background ($units), starts again after a reboot"
+  echo "  Live log:  ${SUDO:+sudo }journalctl -u $SERVICE -f"
+  echo "  Restart:   ${SUDO:+sudo }systemctl restart $SERVICE"
+  if [ -n "$WITH_REACTOR" ]; then echo "  Reactor:   ${SUDO:+sudo }journalctl -u $REACTOR -f"; fi
 else
-  warn "No background service set up on this system. Start them yourself, each in its own terminal:"
+  warn "No background service set up on this system. Start the engine yourself with:"
   echo "  cd \"$ROOT\" && npm run start:engine"
-  echo "  cd \"$ROOT\" && npm run start:reactor"
+  if [ -n "$WITH_REACTOR" ]; then echo "  and the Reactor, in another terminal: cd \"$ROOT\" && npm run start:reactor"; fi
 fi
 
-say "Done. Open the dashboard → Settings: the engine should show as online within a few seconds. Bot → Reaction shows the Reactor."
+say "Done. Open the dashboard → Settings: the engine should show as online within a few seconds."

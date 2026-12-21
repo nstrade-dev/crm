@@ -162,7 +162,7 @@ export function friendly(error: unknown): string {
     [/USER_DEACTIVATED/, 'Telegram has deactivated this account.'],
     [/FROZEN/, 'Telegram has frozen this account, so it cannot react. Check it in the Telegram app.'],
     [/FLOOD_WAIT_(\d+)|FloodWait/, 'Telegram asked this account to slow down. It will try again later.'],
-    [/REACTION_INVALID|REACTION_EMPTY/, 'This chat does not accept that reaction.'],
+    [/REACTION_INVALID|REACTION_EMPTY/, 'This channel does not allow that reaction.'],
     [/REACTIONS_TOO_MANY/, 'This post already has the most reaction types it can take.'],
     [/MSG_ID_INVALID|MESSAGE_ID_INVALID/, 'That post no longer exists.'],
     [/CHANNEL_PRIVATE|CHAT_ADMIN_REQUIRED|CHANNEL_INVALID|PEER_ID_INVALID|Could not find the input entity/i, 'This account is not in that chat yet. Use "Join" on the target.'],
@@ -173,6 +173,8 @@ export function friendly(error: unknown): string {
     [/USERNAME_NOT_OCCUPIED|USERNAME_INVALID|No user has/i, 'No chat with that @name exists.'],
     [/ProxyRejected|proxy/i, 'Could not connect through the proxy. Check the proxy address.'],
   ];
+  const own = raw.match(/REACTION_INVALID: (.+)/);
+  if (own?.[1]) return own[1].slice(0, 300); // a reason the Reactor already wrote in plain words
   const hit = table.find(([pattern]) => pattern.test(code) || pattern.test(raw));
   return hit ? hit[1] : raw.slice(0, 300);
 }

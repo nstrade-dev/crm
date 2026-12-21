@@ -88,6 +88,8 @@ test('proxies can be written with or without the scheme', () => {
 test('Telegram errors are explained in plain words', () => {
   assert.match(friendly({ errorMessage: 'PHONE_CODE_INVALID', message: '400: PHONE_CODE_INVALID' }), /code is not right/);
   assert.match(friendly(new Error('CHANNEL_PRIVATE')), /not in that chat/);
+  assert.equal(friendly(new Error('REACTION_INVALID: This channel only allows 👍 ❤.')), 'This channel only allows 👍 ❤.');
+  assert.match(friendly({ errorMessage: 'REACTION_INVALID', message: '400: REACTION_INVALID' }), /does not allow that reaction/);
   assert.match(friendly(new Error('something new')), /something new/);
 });
 

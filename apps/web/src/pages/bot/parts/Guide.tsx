@@ -84,26 +84,24 @@ export function Guide({ onClose, start = 'dashboard' }: { onClose: () => void; s
       {tab === 'vps' && (
         <Steps>
           <Step n={1} title="Update the database (once)">
-            <p>In Supabase, open <B>SQL Editor</B>, paste the file <B>supabase/migrations/0006_reactions.sql</B>, and press Run.</p>
+            <p>In Supabase, open <B>SQL Editor</B> and run <B>0006_reactions.sql</B>, then <B>0007_security.sql</B> (folder supabase/migrations).</p>
           </Step>
-          <Step n={2} title="Connect to your VPS">
-            <p>Open a terminal on your computer and log in to the VPS:</p>
-            <Cmd>ssh root@YOUR-VPS-IP</Cmd>
+          <Step n={2} title="Copy the Reactor to your Windows VPS">
+            <p>Copy <B>ns-trade-reactor.zip</B> to the VPS, right-click it → <B>Extract All</B>, into for example <B>C:\nstrade\reactor</B>.</p>
           </Step>
-          <Step n={3} title="Go to the NS Trade folder and get the latest version">
-            <p>Use the folder the engine already runs from, then:</p>
-            <Cmd>git pull</Cmd>
+          <Step n={3} title="Double-click install.bat">
+            <p>Say <B>Yes</B> when Windows asks for administrator rights. It installs Node.js if needed, then asks once for the Supabase <B>Project URL</B> and <B>service role key</B> (Supabase → Project Settings → API).</p>
+            <p>It tests them and starts the Reactor as the Windows service <B>NSTradeReactor</B>, which starts by itself after a reboot.</p>
           </Step>
-          <Step n={4} title="Run the installer">
-            <p>It installs what's needed and starts the Reactor in the background. It keeps running after a restart of the VPS.</p>
-            <Cmd>bash install.sh</Cmd>
+          <Step n={4} title="Check it">
+            <p>Come back to this page: the top right should say <B>Reactor online</B> within 30 seconds.</p>
+            <p>In the folder: <B>logs.bat</B> shows what it's doing, <B>restart.bat</B> restarts it, <B>stop.bat</B> stops it.</p>
           </Step>
-          <Step n={5} title="Check it">
-            <p>Come back to this page: the top right should say <B>Reactor online</B> within a few seconds.</p>
-            <p>See what it's doing:</p>
-            <Cmd>journalctl -u nst-reactor -f</Cmd>
-            <p>Restart it if needed:</p>
-            <Cmd>systemctl restart nst-reactor</Cmd>
+          <Step n={5} title="Updating later">
+            <p>Replace <B>reactor.mjs</B> with the new one and double-click <B>restart.bat</B>. Keep the <B>.env</B> file: it holds the database connection.</p>
+          </Step>
+          <Step n={6} title="Run only one Reactor">
+            <p>If a second one starts (on this or another VPS), it waits and does nothing, and its log says where the other one runs.</p>
           </Step>
         </Steps>
       )}
@@ -172,14 +170,11 @@ export function SecurityGuide({ onClose, start = 'dashboard' }: { onClose: () =>
           <Step n={1} title="Update the database (once)">
             <p>In Supabase, open <B>SQL Editor</B>, paste <B>supabase/migrations/0007_security.sql</B>, and press Run.</p>
           </Step>
-          <Step n={2} title="Update the VPS">
-            <p>Security runs inside the Reactor, so nothing new to install. In the NS Trade folder on the VPS:</p>
-            <Cmd>git pull</Cmd>
-            <Cmd>bash install.sh</Cmd>
+          <Step n={2} title="Nothing new to install">
+            <p>Security runs inside the same Reactor as Reaction on your Windows VPS. If you got a newer <B>reactor.mjs</B>, put it in the Reactor folder and double-click <B>restart.bat</B>.</p>
           </Step>
           <Step n={3} title="Check it">
-            <p>The top right of this page should say <B>Reactor online</B>. To see the guard at work:</p>
-            <Cmd>journalctl -u nst-reactor -f</Cmd>
+            <p>The top right of this page should say <B>Reactor online</B>. To see the guard at work, double-click <B>logs.bat</B> in the Reactor folder.</p>
           </Step>
         </Steps>
       )}

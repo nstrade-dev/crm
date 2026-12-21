@@ -1,4 +1,4 @@
-// The Calendar: a month of chats at a glance. Hover a day for its numbers, click it to read that day's chats.
+// The Calendar: a month of chats at a glance. Each day shows the numbers picked in Customize; hover it for more, click it to read that day's chats.
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
@@ -7,8 +7,7 @@ import { addDays, formatDay, todayIn, useTimezone, weekdayIndex } from '@/lib/da
 import type { CalendarDay } from '@/lib/types'
 import { cx } from '@/lib/util'
 import { Button, Page, Spinner } from '@/ui'
-import { CardRows, CardSettings, useCardItems, type Item } from './parts/dayCard'
-import { Swatch } from './parts/tags'
+import { CardRows, CardSettings, CellFace, useCardItems, useCellLook, type Item } from './parts/dayCard'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -31,6 +30,7 @@ export default function Calendar() {
   const navigate = useNavigate()
   const [month, setMonth] = useState(today.slice(0, 7))
   const { shown } = useCardItems()
+  const { main, small } = useCellLook()
   const days = useMemo(() => gridFor(month), [month])
 
   const stats = useQ<CalendarDay[]>(['calendar_stats', days[0], days[41]], () => sb.rpc('calendar_stats', { p_from: days[0], p_to: days[41] }), {
@@ -39,7 +39,9 @@ export default function Calendar() {
     placeholderData: (prev) => prev,
   })
   const byDay = new Map((stats.data ?? []).map((d) => [d.day, d]))
-  const busiest = Math.max(1, ...(stats.data ?? []).map((d) => d.chats))
+  // Busier days are shaded darker, by the big number picked for the card (chats when none is picked).
+  const shade = (d: CalendarDay) => (main ? main.value(d) : d.chats)
+  const busiest = Math.max(1, ...(stats.data ?? []).map(shade))
   // The preview in Customize uses a real day: the latest one with chats.
   const sample = [...(stats.data ?? [])].filter((d) => d.day <= today && d.chats > 0).sort((a, b) => b.day.localeCompare(a.day))[0]
 
@@ -55,7 +57,7 @@ export default function Calendar() {
         </div>
       }
       actions={
-<CardSettings sample={sample} />
+        <CardSettings sample={sample} />
       }
     >
       {!stats.data ? <Spinner /> : (
@@ -72,8 +74,10 @@ export default function Calendar() {
                 inMonth={day.startsWith(month)}
                 today={day === today}
                 future={day > today}
-                heat={(byDay.get(day)?.chats ?? 0) / busiest}
+                heat={byDay.has(day) ? shade(byDay.get(day)!) / busiest : 0}
                 items={shown}
+                main={main}
+                small={small}
                 side={i % 7 >= 4 ? 'right' : 'left'}
                 above={i >= 28}
                 onOpen={() => navigate(`/calendar/${day}`)}
@@ -86,14 +90,12 @@ export default function Calendar() {
   )
 }
 
-function DayCell({ day, stats: s, inMonth, today, future, heat, items, side, above, onOpen }: {
+function DayCell({ day, stats: s, inMonth, today, future, heat, items, main, small, side, above, onOpen }: {
   day: string; stats?: CalendarDay; inMonth: boolean; today: boolean; future: boolean; heat: number
-  items: Item[]; side: 'left' | 'right'; above: boolean; onOpen: () => void
+  items: Item[]; main: Item | null; small: Item[]; side: 'left' | 'right'; above: boolean; onOpen: () => void
 }) {
   const [hover, setHover] = useState(false)
   const active = Boolean(s && (s.chats || s.tickets || s.closed))
-  // The first tags of the summary that happened that day get a dot on the cell, in the summary's order.
-  const dots = items.flatMap((i) => (i.tag && s?.tags[i.tag.id] ? [i.tag] : []))
 
   return (
     <div className="relative" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
@@ -108,23 +110,7 @@ function DayCell({ day, stats: s, inMonth, today, future, heat, items, side, abo
           future && 'cursor-default',
         )}
       >
-        <div className="flex items-start justify-between">
-          <span className={cx('flex size-7 items-center justify-center rounded-full text-[13px] tabular-nums', today ? 'bg-fg font-medium text-panel' : 'text-muted')}>
-            {Number(day.slice(8))}
-          </span>
-          {s && s.chats > 0 && (
-            <span className="text-right leading-none">
-              <span className="block text-[20px] font-medium tracking-[-0.03em] tabular-nums">{s.chats}</span>
-              <span className="text-[11px] text-faint">chats</span>
-            </span>
-          )}
-        </div>
-        <div className="mt-auto flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-muted tabular-nums">
-          {s && s.new_topics > 0 && <span className="text-info">{s.new_topics} new</span>}
-          {dots.slice(0, 3).map((t) => (
-            <span key={t.id} className="flex items-center gap-1" title={t.name}><Swatch tone={t.color} />{s!.tags[t.id]}</span>
-          ))}
-        </div>
+        <CellFace day={day} stats={s} today={today} main={main} small={small} />
       </button>
 
       {hover && active && s && (

@@ -8,7 +8,8 @@
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "start:reactor": "tsx src/reaction/main.ts",
-    "dev:reactor": "tsx watch src/reaction/main.ts"
+    "dev:reactor": "tsx watch src/reaction/main.ts",
+    "pack:reactor": "node scripts/pack-reactor.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

@@ -1,76 +1,132 @@
-// What the Calendar shows when hovering a day: which numbers and tags, in what order. Each person picks their own,
-// in a live preview where rows are dragged into place and hidden or shown with one click.
-import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent } from 'react'
+// What the Calendar shows for each day, picked by each person in a live preview:
+// - the day card on the calendar: one big number and up to 4 small ones;
+// - the summary when hovering a day: which numbers and tags, in what order (rows dragged into place).
+import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Eye, EyeOff, GripVertical, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { formatDay } from '@/lib/days'
 import type { CalendarDay, Tag } from '@/lib/types'
 import { cx } from '@/lib/util'
-import { Button, useEscape } from '@/ui'
+import { Button, Segmented, useEscape } from '@/ui'
 import { Swatch, useShownTags, useTagBook } from './tags'
 
 export const STATS = {
-  chats: { label: 'Chats in', of: (s: CalendarDay) => s.chats },
-  new_topics: { label: 'New topics', of: (s: CalendarDay) => s.new_topics },
-  continued: { label: 'Continued', of: (s: CalendarDay) => Math.max(0, s.chats - s.new_topics) },
-  closed: { label: 'Closed', of: (s: CalendarDay) => s.closed },
-  tickets: { label: 'New tickets', of: (s: CalendarDay) => s.tickets },
-  messages_in: { label: 'Messages in', of: (s: CalendarDay) => s.messages_in },
+  chats: { label: 'Chats in', short: 'chats', of: (s: CalendarDay) => s.chats },
+  new_topics: { label: 'New topics', short: 'new', of: (s: CalendarDay) => s.new_topics },
+  continued: { label: 'Continued', short: 'continued', of: (s: CalendarDay) => Math.max(0, s.chats - s.new_topics) },
+  closed: { label: 'Closed', short: 'closed', of: (s: CalendarDay) => s.closed },
+  tickets: { label: 'New tickets', short: 'tickets', of: (s: CalendarDay) => s.tickets },
+  messages_in: { label: 'Messages in', short: 'messages', of: (s: CalendarDay) => s.messages_in },
 } as const
 type StatKey = keyof typeof STATS
 const STAT_KEYS = Object.keys(STATS) as StatKey[]
 
 /** One row of the card: a number ("chats") or a tag ("tag:<id>"). */
-export type Item = { key: string; label: string; tag?: Tag; group?: string; value: (s: CalendarDay) => number }
+export type Item = { key: string; label: string; short: string; tag?: Tag; group?: string; value: (s: CalendarDay) => number }
 
-const STORE = 'calendar-card'
+const SUMMARY_STORE = 'calendar-card'
+const CELL_STORE = 'calendar-cell'
+const SMALL_MAX = 4
 
-// One shared copy of the saved choice, so saving in Customize updates every day's hover card at once.
+// One shared copy of each saved choice, so saving in Customize updates every day on the calendar at once.
 const listeners = new Set<() => void>()
 const subscribe = (fn: () => void) => {
   listeners.add(fn)
   return () => listeners.delete(fn)
 }
-const readStore = () => {
+function write(store: string, value: unknown) {
   try {
-    return localStorage.getItem(STORE)
-  } catch {
-    return null
-  }
-}
-function writeStore(keys: string[] | null) {
-  try {
-    if (keys) localStorage.setItem(STORE, JSON.stringify(keys))
-    else localStorage.removeItem(STORE)
+    if (value) localStorage.setItem(store, JSON.stringify(value))
+    else localStorage.removeItem(store)
   } catch {
     // Private browsing: nothing is kept.
   }
   listeners.forEach((fn) => fn())
 }
+/** The saved text of a choice; it only changes when that choice is saved. */
+const useRaw = (store: string) => useSyncExternalStore(subscribe, () => {
+  try {
+    return localStorage.getItem(store)
+  } catch {
+    return null
+  }
+})
+const parse = <T,>(raw: string | null): T | null => {
+  try {
+    return raw ? (JSON.parse(raw) as T) : null
+  } catch {
+    return null
+  }
+}
+
+/** Every number and tag that can be shown, by key. */
+function useItemBook() {
+  const { tags, groupOf } = useTagBook()
+  const item = (key: string): Item | undefined => {
+    if (key in STATS) {
+      const st = STATS[key as StatKey]
+      return { key, label: st.label, short: st.short, value: st.of }
+    }
+    const t = tags.find((x) => `tag:${x.id}` === key)
+    return t && { key, label: t.name, short: t.name, tag: t, group: groupOf(t)?.name, value: (s) => s.tags[t.id] ?? 0 }
+  }
+  const items = (keys: string[]) => keys.map(item).filter((i): i is Item => Boolean(i))
+  const all = [...STAT_KEYS, ...tags.map((t) => `tag:${t.id}`)]
+  return { item, items, all }
+}
 
 export function useCardItems() {
-  const { tags, groupOf } = useTagBook()
+  const book = useItemBook()
   const [shownTags] = useShownTags('calendar')
-  const raw = useSyncExternalStore(subscribe, readStore)
-  let saved: string[] | null = null
-  try {
-    saved = raw ? (JSON.parse(raw) as string[]) : null
-  } catch {
-    saved = null
-  }
+  const saved = parse<string[]>(useRaw(SUMMARY_STORE))
   const defaults = [...STAT_KEYS, ...shownTags.map((id) => `tag:${id}`)]
-
-  const item = (key: string): Item | undefined => {
-    if (key in STATS) return { key, label: STATS[key as StatKey].label, value: STATS[key as StatKey].of }
-    const t = tags.find((x) => `tag:${x.id}` === key)
-    return t && { key, label: t.name, tag: t, group: groupOf(t)?.name, value: (s) => s.tags[t.id] ?? 0 }
-  }
-  const all = [...STAT_KEYS, ...tags.map((t) => `tag:${t.id}`)]
   const build = (keys: string[]) => ({
-    shown: keys.map(item).filter((i): i is Item => Boolean(i)),
-    hidden: all.filter((k) => !keys.includes(k)).map(item).filter((i): i is Item => Boolean(i)),
+    shown: book.items(keys),
+    hidden: book.items(book.all.filter((k) => !keys.includes(k))),
   })
   const keys = build(saved ?? defaults).shown.map((i) => i.key)
-  return { ...build(keys), keys, defaults, build, save: writeStore }
+  return { ...build(keys), keys, defaults, build, save: (k: string[] | null) => write(SUMMARY_STORE, k) }
+}
+
+/** The day card on the calendar: one big number (or none) and a few small ones. */
+export type Look = { main: string | null; small: string[] }
+
+export function useCellLook() {
+  const book = useItemBook()
+  const [shownTags] = useShownTags('calendar')
+  const saved = parse<Look>(useRaw(CELL_STORE))
+  const defaults: Look = { main: 'chats', small: ['new_topics', ...shownTags.slice(0, SMALL_MAX - 1).map((id) => `tag:${id}`)] }
+  const build = (l: Look) => ({ main: l.main ? book.item(l.main) ?? null : null, small: book.items(l.small).slice(0, SMALL_MAX) })
+  const look = saved ?? defaults
+  return { ...build(look), look, defaults, build, all: book.items(book.all), save: (l: Look | null) => write(CELL_STORE, l) }
+}
+
+/** What is written inside a day's card: the date, the big number, and the small numbers above 0. */
+export function CellFace({ day, stats: s, today, main, small }: { day: string; stats?: CalendarDay; today?: boolean; main: Item | null; small: Item[] }) {
+  const big = main && s ? main.value(s) : 0
+  return (
+    <>
+      <div className="flex items-start justify-between gap-1">
+        <span className={cx('flex size-7 shrink-0 items-center justify-center rounded-full text-[13px] tabular-nums', today ? 'bg-fg font-medium text-panel' : 'text-muted')}>
+          {Number(day.slice(8)) || ''}
+        </span>
+        {main && big > 0 && (
+          <span className="min-w-0 text-right leading-none">
+            <span className="block text-[20px] font-medium tracking-[-0.03em] tabular-nums">{big}</span>
+            <span className="block truncate text-[11px] text-faint">{main.short}</span>
+          </span>
+        )}
+      </div>
+      <div className="mt-auto flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-muted tabular-nums">
+        {s && small.map((i) => {
+          const n = i.value(s)
+          if (n <= 0) return null
+          return i.tag
+            ? <span key={i.key} className="flex items-center gap-1" title={i.group ? `${i.group} · ${i.label}` : i.label}><Swatch tone={i.tag.color} />{n}</span>
+            : <span key={i.key} className={cx(i.key === 'new_topics' && 'text-info')} title={i.label}>{n} {i.short}</span>
+        })}
+      </div>
+    </>
+  )
 }
 
 /** The card's rows, as seen when hovering a day. */
@@ -94,17 +150,21 @@ function Row({ item: i, value }: { item: Item; value: number }) {
 
 const EMPTY: CalendarDay = { day: '', chats: 0, new_topics: 0, closed: 0, messages_in: 0, tickets: 0, tags: {} }
 
-/** The "Customize" button and its panel: a live copy of the hover card, edited in place. */
+/** The "Customize" button and its panel: live copies of the day card and the hover summary, edited in place. */
 export function CardSettings({ sample }: { sample?: CalendarDay }) {
   const card = useCardItems()
+  const cell = useCellLook()
   const [open, setOpen] = useState(false)
-  const [draft, setDraft] = useState<string[] | null>(null) // unsaved changes; null = none yet
+  const [view, setView] = useState<'card' | 'hover'>('card')
+  const [cellDraft, setCellDraft] = useState<Look | null>(null) // unsaved day card changes; null = none yet
+  const [draft, setDraft] = useState<string[] | null>(null) // unsaved summary changes; null = none yet
   const [order, setOrder] = useState<string[] | null>(null) // the order while a row is being dragged
   const dragging = useRef<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const close = () => {
     setOpen(false)
     setDraft(null)
+    setCellDraft(null)
   }
   useEscape(close)
   useEffect(() => {
@@ -117,9 +177,14 @@ export function CardSettings({ sample }: { sample?: CalendarDay }) {
   const keys = order ?? draft ?? card.keys
   const { shown: rows, hidden } = card.build(keys)
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((k, i) => k === b[i])
-  const dirty = draft !== null && !same(draft, card.keys)
-  const isDefault = same(keys, card.defaults)
+  const look = cellDraft ?? cell.look
+  const sameLook = (a: Look, b: Look) => a.main === b.main && same(a.small, b.small)
+  const summaryDirty = draft !== null && !same(draft, card.keys)
+  const cellDirty = cellDraft !== null && !sameLook(cellDraft, cell.look)
+  const dirty = summaryDirty || cellDirty
+  const isDefault = view === 'card' ? sameLook(look, cell.defaults) : same(keys, card.defaults)
   const s = sample ?? EMPTY
+  const face = cell.build(look)
 
   const move = (key: string, to: number) => {
     const rest = keys.filter((k) => k !== key)
@@ -143,23 +208,62 @@ export function CardSettings({ sample }: { sample?: CalendarDay }) {
     if (e.key === 'ArrowDown' && at < keys.length - 1) { e.preventDefault(); setDraft(move(key, at + 1)) }
   }
   const saveNow = () => {
-    card.save(same(keys, card.defaults) ? null : keys)
+    if (summaryDirty) card.save(same(keys, card.defaults) ? null : keys)
+    if (cellDirty) cell.save(sameLook(look, cell.defaults) ? null : look)
     close()
   }
+  const toggleSmall = (key: string) =>
+    setCellDraft({ ...look, small: look.small.includes(key) ? look.small.filter((k) => k !== key) : [...look.small, key] })
 
   return (
     <div ref={ref} className="relative">
       <Button icon={SlidersHorizontal} onClick={() => (open ? close() : setOpen(true))} aria-expanded={open}>Customize</Button>
       {open && (
-        <div className="animate-rise absolute top-full right-0 z-30 mt-2 w-[340px] rounded-[22px] border border-line-strong bg-overlay p-4 shadow-2xl">
-          <div className="mb-3 flex items-center">
-            <div className="mr-auto">
-              <div className="text-[13.5px] font-medium">Day summary</div>
-              <div className="text-[12px] text-faint">Shown when you hover a day</div>
-            </div>
-            {!isDefault && <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => setDraft(card.defaults)}>Reset</Button>}
+        <div className="animate-rise absolute top-full right-0 z-30 mt-2 w-[360px] rounded-[22px] border border-line-strong bg-overlay p-4 shadow-2xl">
+          <div className="mb-1 flex items-center gap-2">
+            <Segmented value={view} onChange={setView} options={[{ value: 'card', label: 'Day card' }, { value: 'hover', label: 'Hover summary' }]} />
+            {!isDefault && (
+              <Button size="sm" variant="ghost" icon={RotateCcw} className="ml-auto" onClick={() => (view === 'card' ? setCellDraft(cell.defaults) : setDraft(card.defaults))}>
+                Reset
+              </Button>
+            )}
           </div>
+          <div className="mb-3 px-1 text-[12px] text-faint">{view === 'card' ? 'The numbers on each day of the calendar' : 'Shown when you hover a day'}</div>
 
+          {view === 'card' ? (
+            <>
+              {/* The preview is a real day's card: what you pick here is what every day shows. */}
+              <div className="flex items-center gap-3 rounded-2xl border border-line-strong bg-panel/60 p-3">
+                <div className="flex h-[112px] w-[150px] shrink-0 flex-col rounded-2xl border border-line bg-ink/[0.05] p-3">
+                  <CellFace day={s.day} stats={s} main={face.main} small={face.small} />
+                </div>
+                <div className="text-[12px] text-faint">
+                  {s.day ? formatDay(s.day, { weekday: 'long', day: 'numeric', month: 'long' }) : 'Preview'}
+                  {s.day && <div>real data</div>}
+                </div>
+              </div>
+
+              <div className="mt-3.5 mb-1.5 text-[12px] text-muted">Big number</div>
+              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+                <Chip on={!look.main} onClick={() => setCellDraft({ ...look, main: null })}>None</Chip>
+                {cell.all.map((i) => (
+                  <Chip key={i.key} item={i} on={look.main === i.key} onClick={() => setCellDraft({ ...look, main: i.key })} />
+                ))}
+              </div>
+
+              <div className="mt-3.5 mb-1.5 flex items-baseline text-[12px] text-muted">
+                Small numbers
+                <span className="ml-auto text-[11.5px] text-faint">{face.small.length} of {SMALL_MAX} · shown when above 0</span>
+              </div>
+              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+                {cell.all.map((i) => {
+                  const on = look.small.includes(i.key)
+                  return <Chip key={i.key} item={i} on={on} disabled={!on && face.small.length >= SMALL_MAX} onClick={() => toggleSmall(i.key)} />
+                })}
+              </div>
+            </>
+          ) : (
+          <>
           {/* The preview is the card itself: what you arrange here is what hovering shows. */}
           <div className="rounded-2xl border border-line-strong bg-panel/60 px-2 py-3">
             <div className="mb-2 flex items-baseline px-2 text-[13px] font-medium">
@@ -218,6 +322,8 @@ export function CardSettings({ sample }: { sample?: CalendarDay }) {
               </div>
             </div>
           )}
+          </>
+          )}
 
           <div className="mt-4 flex items-center justify-end gap-2 border-t border-line pt-3">
             {dirty && <span className="mr-auto text-[12px] text-faint">Unsaved changes</span>}
@@ -227,5 +333,23 @@ export function CardSettings({ sample }: { sample?: CalendarDay }) {
         </div>
       )}
     </div>
+  )
+}
+
+/** A pickable number or tag in the day card settings. */
+function Chip({ item: i, on, disabled, onClick, children }: { item?: Item; on: boolean; disabled?: boolean; onClick: () => void; children?: ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={on}
+      className={cx(
+        'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors disabled:opacity-40',
+        on ? 'border-line-strong bg-ink/[0.1] text-fg' : 'border-line text-muted enabled:hover:border-line-strong enabled:hover:text-fg',
+      )}
+    >
+      {i?.tag && <Swatch tone={i.tag.color} />}
+      {children ?? (i?.group ? `${i.group} · ${i.label}` : i?.label)}
+    </button>
   )
 }

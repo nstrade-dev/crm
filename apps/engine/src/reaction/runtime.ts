@@ -143,27 +143,36 @@ function onMessage(message: Api.Message) {
 
 /** Which reactions a chat accepts (null = any). Asked once per chat every 15 minutes. */
 const allowedCache = new Map<string, { at: number; value: Set<string> | null }>();
-async function allowedIn(post: Post): Promise<Set<string> | null> {
-  const hit = allowedCache.get(post.chatId);
-  if (hit && Date.now() - hit.at < 15 * 60_000) return hit.value;
+/** What a chat allows: a set of emoji, or null for "any standard reaction". Only a successful read is remembered. */
+async function readAllowed(reader: Live, chatId: string, chatInput?: string): Promise<Set<string> | null> {
+  const peer = await peerFor(reader, chatId, chatInput);
+  const full = peer instanceof Api.InputPeerChannel
+    ? await reader.client.invoke(new Api.channels.GetFullChannel({ channel: peer }))
+    : peer instanceof Api.InputPeerChat ? await reader.client.invoke(new Api.messages.GetFullChat({ chatId: peer.chatId })) : null;
+  const reactions = full && 'availableReactions' in full.fullChat ? full.fullChat.availableReactions : undefined;
   let value: Set<string> | null = null;
-  const reader = [...live.values()].find((l) => l.row.status === 'online' && l.peers.has(post.chatId)) ?? [...live.values()].find((l) => l.row.status === 'online');
-  if (reader) {
-    try {
-      const peer = await peerFor(reader, post.chatId);
-      const full = peer instanceof Api.InputPeerChannel
-        ? await reader.client.invoke(new Api.channels.GetFullChannel({ channel: peer }))
-        : peer instanceof Api.InputPeerChat ? await reader.client.invoke(new Api.messages.GetFullChat({ chatId: peer.chatId })) : null;
-      const reactions = full && 'availableReactions' in full.fullChat ? full.fullChat.availableReactions : undefined;
-      if (reactions instanceof Api.ChatReactionsNone) value = new Set();
-      else if (reactions instanceof Api.ChatReactionsSome) value = new Set(reactions.reactions.flatMap((r) => (r instanceof Api.ReactionEmoji ? [r.emoticon] : [])));
-    } catch {
-      value = null;
-    }
-  }
-  allowedCache.set(post.chatId, { at: Date.now(), value });
+  if (reactions instanceof Api.ChatReactionsNone) value = new Set();
+  else if (reactions instanceof Api.ChatReactionsSome) value = new Set(reactions.reactions.flatMap((r) => (r instanceof Api.ReactionEmoji ? [r.emoticon] : [])));
+  allowedCache.set(chatId, { at: Date.now(), value });
   return value;
 }
+
+async function allowedIn(post: Post, chatInput?: string): Promise<Set<string> | null> {
+  const hit = allowedCache.get(post.chatId);
+  if (hit && Date.now() - hit.at < 15 * 60_000) return hit.value;
+  const readers = [...live.values()].filter((l) => l.row.status === 'online').sort((a, b) => Number(b.peers.has(post.chatId)) - Number(a.peers.has(post.chatId)));
+  for (const reader of readers.slice(0, 2)) {
+    try {
+      return await readAllowed(reader, post.chatId, chatInput);
+    } catch (e) {
+      log('reaction', `could not read the allowed reactions of ${post.chatId} with ${reader.row.label || reader.row.id}: ${errText(e)}`);
+    }
+  }
+  return null; // unknown: try, and learn from Telegram's answer
+}
+
+/** Same emoji, different spelling (with or without the invisible "emoji style" mark). */
+const bare = (emoji: string) => emoji.replace(/\uFE0F/g, '');
 
 export async function peerFor(l: Live, chatId: string, chatInput?: string): Promise<Api.TypeInputPeer> {
   const cached = l.peers.get(chatId);
@@ -181,7 +190,7 @@ export async function peerFor(l: Live, chatId: string, chatInput?: string): Prom
 }
 
 async function react(post: Post, list: TargetRow[] = targets) {
-  const allowed = await allowedIn(post);
+  const allowed = await allowedIn(post, list[0]?.chat);
   const plan = planReactions(post, list, accounts, allowed);
   if (!plan.length) return 0;
   const target = (id: string) => list.find((t) => t.id === id);
@@ -195,11 +204,32 @@ async function react(post: Post, list: TargetRow[] = targets) {
       if (!l) return logEvent({ ...base, status: 'skipped', emoji: step.emoji, detail: 'The account went offline before it could react.' });
       try {
         const peer = await peerFor(l, post.chatId, t?.chat);
-        await l.client.invoke(new Api.messages.SendReaction({ peer, msgId: post.messageId, reaction: [new Api.ReactionEmoji({ emoticon: step.emoji })], addToRecent: true }));
-        await logEvent({ ...base, status: 'ok', emoji: step.emoji });
+        const send = (emoji: string) => l.client.invoke(new Api.messages.SendReaction({ peer, msgId: post.messageId, reaction: [new Api.ReactionEmoji({ emoticon: emoji })], addToRecent: true }));
+        let used = step.emoji;
+        try {
+          await send(used);
+        } catch (e) {
+          if (!/REACTION_INVALID/.test(errText(e))) throw e;
+          // Telegram refused this emoji here: ask the channel what it allows (with this same account) and retry once.
+          allowedCache.delete(post.chatId);
+          let allowed: Set<string> | null;
+          try {
+            allowed = await readAllowed(l, post.chatId, t?.chat);
+          } catch (readError) {
+            throw new Error(`REACTION_INVALID: Telegram refused ${used}, and this account could not read which reactions the channel allows (${friendly(readError)})`);
+          }
+          const own = accounts.find((a) => a.id === step.accountId)?.reactions ?? [];
+          const fits = allowed ? [...allowed].filter((x) => own.some((o) => bare(o) === bare(x))) : [];
+          const choice = fits.filter((x) => bare(x) !== bare(used));
+          if (!allowed) throw new Error(`REACTION_INVALID: Telegram refused ${used} on this post, although the channel seems to allow all reactions. The post may already have the most different reactions it can have.`);
+          if (!allowed.size) throw new Error('REACTION_INVALID: Reactions are turned off in this channel.');
+          if (!choice.length) throw new Error(`REACTION_INVALID: This channel only allows ${[...allowed].join(' ')}. None of them is in this account's list: add one in the account's reactions.`);
+          used = choice[Math.floor(Math.random() * choice.length)]!;
+          await send(used);
+        }
+        await logEvent({ ...base, status: 'ok', emoji: used });
         await db.from('reaction_accounts').update({ last_reaction_at: new Date().toISOString() }).eq('id', step.accountId);
       } catch (e) {
-        if (/REACTION_INVALID/.test(errText(e))) allowedCache.delete(post.chatId);
         await logEvent({ ...base, status: 'failed', emoji: step.emoji, detail: friendly(e) });
         if (isLoggedOut(e)) await dropAccount(step.accountId, friendly(e), 'logged_out');
       }

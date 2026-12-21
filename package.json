@@ -14,7 +14,8 @@
     "typecheck": "npm run typecheck -w apps/web && npm run typecheck -w apps/engine && tsc --noEmit -p tests",
     "deploy:web": "npm run deploy -w apps/web",
     "test": "node --import tsx --experimental-test-module-mocks --test --test-reporter=spec tests/*.test.ts",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm test",
+    "pack:reactor": "npm run pack:reactor -w apps/engine"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
