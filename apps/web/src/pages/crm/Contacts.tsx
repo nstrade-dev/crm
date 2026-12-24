@@ -6,7 +6,7 @@ import { toast } from '@/lib/toast'
 import type { Contact, Folder } from '@/lib/types'
 import { ago, birthdayInfo, cx, shortTime } from '@/lib/util'
 import { Avatar, Button, Card, Confirm, Empty, Field, Input, Menu, MenuItem, Modal, Page, Row, Rows, Select, Sheet, Spinner, Toggle } from '@/ui'
-import { PhaseCell, PhaseSection, PhasesSheet, PhaseStrip, UNCHECKED, usePhases } from './parts/phases'
+import { PhaseCell, PhaseSection, PhasesSheet, PhaseStrip, UNSET, usePhases } from './parts/phases'
 import { Birthday, BirthdayInput, CONTACT_TABLES, contactName, FolderSelect, latestConversationId, Notes, onEnter, safeTerm, Section, TagEditor, useFolders } from './parts/shared'
 import { TagPill, TagsSheet, useTagBook } from './parts/tags'
 
@@ -33,7 +33,7 @@ export default function Contacts() {
     let q = sb.from('contacts').select(columns)
     if (tag) q = q.eq('contact_tags.tag_id', tag)
     if (folder) q = q.eq('folder_id', folder)
-    if (phase === UNCHECKED) q = q.is('phase_at', null)
+    if (phase === UNSET) q = q.is('phase_at', null)
     else if (phase) q = q.eq('phase_id', phase)
     if (term) q = q.or(`name.ilike.%${term}%,username.ilike.%${term}%,phone.ilike.%${term}%`)
     return q.order('last_seen_at', { ascending: false, nullsFirst: false }).limit(limit).overrideTypes<Contact[], { merge: false }>()

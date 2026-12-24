@@ -18,8 +18,8 @@ export function useTopicTemplates(): TopicTemplate[] {
 
 /**
  * Names the topic and resolves the chat at a message, or renames an already resolved topic (`mark`).
- * Resolving cannot happen without a title, and the customer's phase: already picked when a teammate set it before,
- * a real choice the first time.
+ * Resolving cannot happen without a title, and the customer's phase: already picked when it was set before,
+ * a real choice when it is not set.
  */
 export function ResolveDialog({ conversationId, messageId, mark, onClose }: {
   conversationId: string; messageId: string; mark?: ChatMark; onClose: () => void
@@ -51,7 +51,7 @@ export function ResolveDialog({ conversationId, messageId, mark, onClose }: {
     setBusy(false)
     if (ok === undefined) return
     const place = (id?: string | null) => phases.findIndex((p) => p.id === id)
-    if (moved) celebrate(chips.current?.querySelector('[aria-pressed=true]'), phases, place(contact?.phase_id), place(moved))
+    if (moved) celebrate(chips.current?.querySelector('[aria-pressed=true]'), phases, place(contact?.phase_at ? contact.phase_id : null), place(moved))
     onClose()
   }
 

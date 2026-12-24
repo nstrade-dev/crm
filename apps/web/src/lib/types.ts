@@ -39,14 +39,14 @@ export interface DayChat {
 }
 export interface DayReport { day: string; tickets: number; chats: DayChat[] }
 export interface CalendarDay { day: string; chats: number; new_topics: number; closed: number; messages_in: number; tickets: number; tags: Record<string, number> }
-/** A step every customer is in (Leads → … → Buy product). The first by position is where new customers start. */
+/** A step customers go through (Leads → … → Buy product). A customer is in one of them, or in none yet. */
 export interface Phase { id: string; name: string; color: string; position: number; created_at: string }
-/** `unchecked`: customers whose phase no teammate has set or confirmed yet. */
-export interface PhaseCount { phase_id: string; contacts: number; unchecked: number }
+/** `unchecked`: customers without a phase. */
+export interface PhaseCount { phase_id: string | null; contacts: number; unchecked: number }
 export interface Contact {
   id: string; telegram_id: number | null; username: string | null; name: string; phone: string | null; language: string | null
   folder_id: string | null; blocked: boolean; created_at: string; last_seen_at: string | null
-  phase_id: string; phase_at: string | null; phase_by: string | null; birthday: string | null
+  phase_id: string | null; phase_at: string | null; phase_by: string | null; birthday: string | null
   tags?: Tag[]
 }
 export interface ContactNote { id: string; contact_id: string; author_id: string | null; body: string; created_at: string }
