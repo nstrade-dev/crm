@@ -5,7 +5,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { Loader2, X, type LucideIcon } from 'lucide-react'
-import { usePhone } from './lib/screen'
+import { usePhone, useTouch } from './lib/screen'
 import { cx, initials } from './lib/util'
 
 export const ICON = { size: 18, strokeWidth: 1.6 } as const
@@ -267,14 +267,14 @@ function useScrim(onClose: () => void) {
   }
 }
 
-/** On a phone, menus and small panels come up from the bottom, within reach of the thumb. */
+/** On a phone, menus and small panels come up from the bottom as a rounded card, within reach of the thumb. */
 export function BottomSheet({ onClose, children, className }: { onClose: () => void; children: ReactNode; className?: string }) {
   useEscape(onClose)
   return createPortal(
-    <div {...useScrim(onClose)} className="animate-fade fixed inset-x-0 top-0 z-[55] flex h-(--app-h) flex-col justify-end bg-scrim">
-      <div role="dialog" className="animate-up flex max-h-[85%] flex-col rounded-t-[26px] border-t border-line-strong bg-overlay shadow-2xl">
+    <div {...useScrim(onClose)} className="animate-fade fixed inset-x-0 top-0 z-[55] flex h-(--app-h) flex-col justify-end bg-scrim px-2 pb-safe-2 lg:bottom-0 lg:h-auto">
+      <div role="dialog" className="animate-sheet flex max-h-[85%] flex-col overflow-hidden rounded-[28px] border border-line-strong bg-overlay shadow-2xl sm:mx-auto sm:w-full sm:max-w-md">
         <span className="mx-auto mt-2.5 mb-1.5 h-1 w-9 shrink-0 rounded-full bg-ink/20" />
-        <div className={cx('min-h-0 overflow-y-auto overscroll-contain px-2 pb-safe-3', className)}>{children}</div>
+        <div className={cx('min-h-0 overflow-y-auto overscroll-contain px-2 pb-2.5', className)}>{children}</div>
       </div>
     </div>,
     document.body,
@@ -389,7 +389,8 @@ export function MenuItem({ children, onClick, icon: Icon, danger, active }: { ch
 
 /** A menu for right-clicking (it opens where the pointer is) or, on a phone, for holding a finger on something. */
 export function ContextMenu(props: { x: number; y: number; onClose: () => void; children: ReactNode }) {
-  return usePhone() ? <BottomSheet onClose={props.onClose}>{props.children}</BottomSheet> : <PointerMenu {...props} />
+  const [phone, touch] = [usePhone(), useTouch()]
+  return phone || touch ? <BottomSheet onClose={props.onClose}>{props.children}</BottomSheet> : <PointerMenu {...props} />
 }
 
 function PointerMenu({ x, y, onClose, children }: { x: number; y: number; onClose: () => void; children: ReactNode }) {

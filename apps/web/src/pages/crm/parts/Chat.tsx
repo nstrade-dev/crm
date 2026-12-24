@@ -363,7 +363,7 @@ function MarkMenu({ x, y, conversationId, message, marks, onClose, onResolve }: 
   x: number; y: number; conversationId: string; message: Message; marks: ChatMark[]; onClose: () => void; onResolve: (messageId: string) => void
 }) {
   const { tags, groups } = useTagBook()
-  const phone = usePhone()
+  const [phone, touch] = [usePhone(), useTouch()]
   const stageGroups = groups.filter((g) => g.on_messages)
   const plainByMessage = tags.filter((t) => !t.group_id && t.on_messages)
   const sections = [
@@ -385,7 +385,10 @@ function MarkMenu({ x, y, conversationId, message, marks, onClose, onResolve }: 
   return (
     <ContextMenu x={x} y={y} onClose={onClose}>
       {/* Holding a message opens this menu instead of selecting its text, so copying is offered here. */}
-      {phone && message.text && <MenuItem icon={Copy} onClick={() => { onClose(); copyText(message.text).then(() => toast('Copied', 'ok')) }}>Copy text</MenuItem>}
+      {(phone || touch) && message.text && (
+        <div className="mx-1 mt-1 mb-1.5 line-clamp-2 rounded-2xl bg-ink/[0.05] px-3.5 py-2.5 text-[13.5px] break-words text-muted">{message.text}</div>
+      )}
+      {(phone || touch) && message.text && <MenuItem icon={Copy} onClick={() => { onClose(); copyText(message.text).then(() => toast('Copied', 'ok')) }}>Copy text</MenuItem>}
       <MenuItem icon={CircleCheck} onClick={() => toggle('close')}>Resolve here{check(existing('close'))}</MenuItem>
       <MenuItem icon={RotateCcw} onClick={() => toggle('reopen')}>Reopen here{check(existing('reopen'))}</MenuItem>
       {sections.map(({ id, name, own }) => {
@@ -423,7 +426,7 @@ function Bubble({ message: m, author, tagMarks = [], marked, flash, onMenu }: {
         onContextMenu={onMenu && ((e: MouseEvent) => { e.preventDefault(); onMenu(e.clientX, e.clientY) })}
         {...hold}
         className={cx(
-          'max-w-[min(560px,78%)] rounded-[20px] px-4 py-2.5 leading-relaxed break-words whitespace-pre-wrap transition-shadow max-lg:max-w-[84%] max-lg:px-3.5 max-lg:py-2 max-lg:text-[15px]',
+          'max-w-[min(560px,78%)] rounded-[20px] px-4 py-2.5 leading-relaxed break-words whitespace-pre-wrap transition-[box-shadow,scale] duration-300 data-holding:scale-[0.96] data-holding:delay-75 max-lg:max-w-[84%] max-lg:px-3.5 max-lg:py-2 max-lg:text-[15px]',
           onMenu && 'touch:select-none touch:[-webkit-touch-callout:none]',
           out ? 'rounded-br-md bg-ink/[0.13]' : 'rounded-bl-md bg-ink/[0.07]',
           m.status === 'pending' && 'opacity-60',

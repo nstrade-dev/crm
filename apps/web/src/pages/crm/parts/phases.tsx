@@ -1,6 +1,6 @@
 // Phases: how far a customer is with us (Leads → Warm → … → Buy product). Every customer always has exactly one.
 // The team moves customers; only the owner changes the phases themselves (also guarded in the database, 0012).
-import { useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { ArrowUp, Check, ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useMe, useTeam, can } from '@/lib/auth'
 import { queryClient, run, sb, useQ } from '@/lib/data'
@@ -8,6 +8,7 @@ import { usePhone } from '@/lib/screen'
 import type { Contact, Phase, PhaseCount } from '@/lib/types'
 import { compact, cx, fullTime } from '@/lib/util'
 import { Button, Input, Menu, MenuItem, Modal, Select, Sheet, SWATCH, type Tone } from '@/ui'
+import { burst } from './burst'
 import { onEnter, Section } from './shared'
 import { ColorDot, Swatch } from './tags'
 
@@ -25,12 +26,57 @@ function usePhaseCounts(): PhaseCount[] {
 /** Moves a customer. Setting the phase they already have confirms it: the database notes who and when. */
 export const setPhase = (contactId: string, phaseId: string) => run(sb.from('contacts').update({ phase_id: phaseId }).eq('id', contactId))
 
+const swatchOf = (p?: Phase) => SWATCH[p?.color as Tone] ?? SWATCH.gray
+/** Between one block filling and the next, and how long a block takes. */
+const STEP_MS = 70
+const FILL_MS = 220
+
+/** The moment after a move: a burst for a step up, more for reaching the last phase, only a glow for a step back. */
+export function celebrate(el: Element | null | undefined, phases: Phase[], from: number, to: number, delay = 0, at = 0.5) {
+  if (!el || to < 0) return
+  const power = to < from ? 'soft' : to === from ? 'small' : to === phases.length - 1 ? 'max' : 'full'
+  burst(el, { at, swatch: swatchOf(phases[to]), power, delay })
+}
+
+/**
+ * Where a customer is, and moving them. A move shows at once (the bar fills while it saves) and is celebrated only when
+ * it is really saved; if saving fails, the bar goes back.
+ */
+function useMove(c: Contact, phases: Phase[]) {
+  const [moving, setMoving] = useState<string | null>(null)
+  const bar = useRef<HTMLSpanElement>(null)
+  useEffect(() => setMoving(null), [c.phase_id, c.phase_at]) // the saved phase has arrived
+  const at = phases.findIndex((p) => p.id === (moving ?? c.phase_id))
+  async function move(id: string) {
+    const to = phases.findIndex((p) => p.id === id)
+    if (id === c.phase_id && c.phase_at) return // already there and checked
+    const started = performance.now()
+    const el = bar.current
+    setMoving(id)
+    if ((await setPhase(c.id, id)) === undefined) return setMoving(null)
+    const filled = Math.max(0, to - at - 1) * STEP_MS + FILL_MS
+    celebrate(el, phases, at, to, Math.max(0, filled - (performance.now() - started)), (to + 1) / phases.length)
+  }
+  return { at, checked: Boolean(moving ?? c.phase_at), bar, move }
+}
+
 /** One small block per phase, filled up to where the customer is. Grey while nobody has checked it. */
-function Steps({ phases, at, checked, className }: { phases: Phase[]; at: number; checked: boolean; className?: string }) {
-  const fill = checked ? SWATCH[phases[at]?.color as Tone] ?? SWATCH.gray : SWATCH.gray
+function Steps({ phases, at, checked, bar, className }: { phases: Phase[]; at: number; checked: boolean; bar?: RefObject<HTMLSpanElement | null>; className?: string }) {
+  const fill = checked ? swatchOf(phases[at]) : SWATCH.gray
+  // Blocks fill one after another, starting from where the customer was.
+  const before = useRef(at)
+  const from = before.current
+  useEffect(() => { before.current = at }, [at])
   return (
-    <span aria-hidden className={cx('flex gap-[3px]', className)}>
-      {phases.map((p, i) => <span key={p.id} className={cx('h-1 flex-1 rounded-full', i <= at ? fill : 'bg-ink/[0.1]')} />)}
+    <span ref={bar} aria-hidden className={cx('flex gap-[3px]', className)}>
+      {phases.map((p, i) => (
+        <span key={p.id} className="h-1 flex-1 overflow-hidden rounded-full bg-ink/[0.1]">
+          <span
+            style={{ transitionDuration: `${FILL_MS}ms`, transitionDelay: `${Math.max(0, Math.min(i, at) - from - 1) * STEP_MS}ms` }}
+            className={cx('block h-full origin-left rounded-full transition-[transform,background-color] ease-out motion-reduce:transition-none', fill, i > at && 'scale-x-0')}
+          />
+        </span>
+      ))}
     </span>
   )
 }
@@ -52,13 +98,12 @@ function PhaseChoices({ phases, current, onPick }: { phases: Phase[]; current?: 
 /** In the contacts list: the phase and its bar. Click to move the customer; on a phone it only shows, so scrolling never changes it. */
 export function PhaseCell({ contact: c, phases }: { contact: Contact; phases: Phase[] }) {
   const phone = usePhone()
-  const at = phases.findIndex((p) => p.id === c.phase_id)
+  const { at, checked, bar, move } = useMove(c, phases)
   if (at < 0) return null
-  const checked = Boolean(c.phase_at)
   const face = (
     <>
       <span className={cx('block truncate text-left text-[13px] max-lg:text-[12.5px]', !checked && 'text-muted')}>{phases[at].name}</span>
-      <Steps phases={phases} at={at} checked={checked} className="mt-1.5 max-lg:mt-0 max-lg:w-24" />
+      <Steps phases={phases} at={at} checked={checked} bar={bar} className="mt-1.5 max-lg:mt-0 max-lg:w-24" />
     </>
   )
   if (phone) return <div className="mt-1.5 flex items-center gap-2.5">{face}</div>
@@ -69,26 +114,25 @@ export function PhaseCell({ contact: c, phases }: { contact: Contact; phases: Ph
           {face}
         </button>
       }>
-        {(close) => <PhaseChoices phases={phases} current={c.phase_id} onPick={(id) => { close(); setPhase(c.id, id) }} />}
+        {(close) => <PhaseChoices phases={phases} current={phases[at].id} onPick={(id) => { close(); move(id) }} />}
       </Menu>
     </span>
   )
 }
 
-/** The phase in a customer's profile and beside the chat. */
+/** The phase in a customer's profile and beside the chat. Give it the customer's id as `key`. */
 export function PhaseSection({ contact: c }: { contact: Contact }) {
   const phases = usePhases()
   const { byId } = useTeam()
-  const at = phases.findIndex((p) => p.id === c.phase_id)
+  const { at, checked, bar, move } = useMove(c, phases)
   if (at < 0) return null
-  const checked = Boolean(c.phase_at)
   const who = byId(c.phase_by)?.name.split(' ')[0]
   return (
     <Section
       title="Phase"
       action={checked
         ? <span className="text-[12px] text-faint">{[who, fullTime(c.phase_at)].filter(Boolean).join(' · ')}</span>
-        : <Button size="sm" variant="ghost" icon={Check} className="-mr-2" onClick={() => setPhase(c.id, phases[at].id)}>Confirm</Button>}
+        : <Button size="sm" variant="ghost" icon={Check} className="-mr-2" onClick={() => move(phases[at].id)}>Confirm</Button>}
     >
       <Menu full align="left" className="w-full" trigger={
         <button aria-label={`Phase: ${phases[at].name}`} className="w-full rounded-xl border border-line bg-ink/[0.03] px-3.5 pt-2.5 pb-3 text-left transition-colors hover:border-line-strong">
@@ -98,10 +142,10 @@ export function PhaseSection({ contact: c }: { contact: Contact }) {
             <span className="text-[12px] text-faint tabular-nums">{at + 1} of {phases.length}</span>
             <ChevronDown size={14} className="text-muted" />
           </span>
-          <Steps phases={phases} at={at} checked={checked} className="mt-2.5" />
+          <Steps phases={phases} at={at} checked={checked} bar={bar} className="mt-2.5" />
         </button>
       }>
-        {(close) => <PhaseChoices phases={phases} current={c.phase_id} onPick={(id) => { close(); setPhase(c.id, id) }} />}
+        {(close) => <PhaseChoices phases={phases} current={phases[at].id} onPick={(id) => { close(); move(id) }} />}
       </Menu>
       {!checked && <div className="mt-1.5 text-[12px] text-faint">Not checked yet. Confirm it or pick another.</div>}
     </Section>

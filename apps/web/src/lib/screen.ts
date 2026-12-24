@@ -15,7 +15,7 @@ export function useMedia(query: string): boolean {
 /** The one-column layout. */
 export const usePhone = () => useMedia('(width < 64rem)')
 /** Fingers, no mouse: nothing can be hovered or right-clicked, and typing opens a keyboard over the page. */
-export const useTouch = () => useMedia('(hover: none)')
+export const useTouch = () => useMedia('(hover: none), (pointer: coarse)')
 
 /** Goes back to where the person came from, or to `fallback` when this page was opened directly from a link. */
 export function useBack(fallback: string) {
@@ -23,20 +23,30 @@ export function useBack(fallback: string) {
   return () => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate(fallback, { replace: true }))
 }
 
-/** Holding a finger on something, the touch version of a right-click. Spread the result on the element. */
+/**
+ * Holding a finger on something, the touch version of a right-click. Spread the result on the element.
+ * While the finger is down the element carries `data-holding`, so it can show that something is about to happen.
+ */
 export function useLongPress(onHold?: () => void) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const start = useRef({ x: 0, y: 0 })
   const held = useRef(false)
+  const pressed = useRef<Element | null>(null)
   if (!onHold) return {}
-  const cancel = () => clearTimeout(timer.current)
+  const cancel = () => {
+    clearTimeout(timer.current)
+    pressed.current?.removeAttribute('data-holding')
+  }
   return {
     onTouchStart: (e: TouchEvent) => {
       cancel()
       held.current = false
       start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
       if (e.touches.length > 1) return
+      pressed.current = e.currentTarget as Element
+      pressed.current.setAttribute('data-holding', '')
       timer.current = setTimeout(() => {
+        cancel()
         held.current = true
         navigator.vibrate?.(10)
         onHold()

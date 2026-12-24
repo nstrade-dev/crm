@@ -26,7 +26,7 @@ export function Details({ conversation, contact }: { conversation: Conversation;
         </div>
       </div>
 
-      <PhaseSection contact={contact} />
+      <PhaseSection key={contact.id} contact={contact} />
       <Section title="Tags"><TagEditor contact={contact} /></Section>
       <Section title="Folder"><FolderSelect contact={contact} /></Section>
       <Section title="Birthday"><BirthdayInput key={contact.id} contact={contact} /></Section>

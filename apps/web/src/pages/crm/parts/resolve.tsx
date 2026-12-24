@@ -1,6 +1,6 @@
 // Resolving a chat: the team names the topic first (required), picking a ready-made title or writing one.
 // In the thread, each resolved topic ends with a clear line; hovering it (or tapping, on a phone) tells what the topic was.
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { CircleCheck, Pencil, Plus, Settings2, Trash2 } from 'lucide-react'
 import { useTeam } from '@/lib/auth'
 import { run, sb, useQ } from '@/lib/data'
@@ -8,7 +8,7 @@ import { useTouch } from '@/lib/screen'
 import type { ChatMark, Contact, TopicTemplate } from '@/lib/types'
 import { cx, fullTime } from '@/lib/util'
 import { Button, Input, Modal, Textarea } from '@/ui'
-import { PhaseChips, setPhase, usePhases } from './phases'
+import { celebrate, PhaseChips, setPhase, usePhases } from './phases'
 import { onEnter } from './shared'
 import { Swatch, useTagBook } from './tags'
 
@@ -34,6 +34,7 @@ export function ResolveDialog({ conversationId, messageId, mark, onClose }: {
   const chat = useQ<{ contact: Pick<Contact, 'id' | 'phase_id' | 'phase_at'> } | null>(['conversations+contacts', 'phase', conversationId], () =>
     sb.from('conversations').select('id, contact:contacts(id, phase_id, phase_at)').eq('id', conversationId).maybeSingle().overrideTypes<{ contact: Pick<Contact, 'id' | 'phase_id' | 'phase_at'> }, { merge: false }>(), { enabled: !mark })
   const contact = chat.data?.contact
+  const chips = useRef<HTMLDivElement>(null)
   const [picked, setPicked] = useState<string | null>(null)
   const phase = picked ?? (contact?.phase_at ? contact.phase_id : null)
   const phaseReady = Boolean(mark) || phases.length === 0 || (chat.isLoading ? false : !contact || phase !== null)
@@ -42,12 +43,16 @@ export function ResolveDialog({ conversationId, messageId, mark, onClose }: {
   async function save() {
     if (!ready || busy) return
     setBusy(true)
-    if (!mark && contact && picked && (picked !== contact.phase_id || !contact.phase_at) && (await setPhase(contact.id, picked)) === undefined) return setBusy(false)
+    const moved = !mark && contact && picked && (picked !== contact.phase_id || !contact.phase_at) ? picked : null
+    if (moved && (await setPhase(contact!.id, moved)) === undefined) return setBusy(false)
     const ok = mark
       ? await run(sb.from('chat_marks').update({ title: title.trim(), note: note.trim() || null }).eq('id', mark.id))
       : await run(sb.from('chat_marks').insert({ conversation_id: conversationId, message_id: messageId, kind: 'close', title: title.trim(), note: note.trim() || null }))
     setBusy(false)
-    if (ok !== undefined) onClose()
+    if (ok === undefined) return
+    const place = (id?: string | null) => phases.findIndex((p) => p.id === id)
+    if (moved) celebrate(chips.current?.querySelector('[aria-pressed=true]'), phases, place(contact?.phase_id), place(moved))
+    onClose()
   }
 
   return (
@@ -98,7 +103,7 @@ export function ResolveDialog({ conversationId, messageId, mark, onClose }: {
         <Input autoFocus={!touch} placeholder="e.g. Deposit question" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} onKeyDown={onEnter(save)} />
       </label>
       {!mark && phases.length > 0 && (
-        <div>
+        <div ref={chips}>
           <div className="mb-2 text-[12.5px] text-muted">Customer phase <span className="text-bad">*</span></div>
           <PhaseChips phases={phases} value={phase} onChange={setPicked} />
         </div>

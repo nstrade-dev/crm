@@ -2,8 +2,8 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource/instrument-serif/400-italic.css";
 
-/* Fingers, no mouse: `touch:opacity-100` shows what is otherwise revealed by hovering. */
-@custom-variant touch (@media (hover: none));
+/* Fingers, no mouse: `touch:opacity-100` shows what is otherwise revealed by hovering. Some Samsung phones claim they can hover. */
+@custom-variant touch { @media (hover: none), (pointer: coarse) { @slot; } }
 /* The phone's keyboard is open (set in lib/screen.ts). */
 @custom-variant keyboard (:root[data-keyboard] &);
 
@@ -150,6 +150,8 @@
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes slide { from { transform: translateX(16px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes sheet { from { transform: translateY(calc(100% + 24px)); } to { transform: none; } }
+@utility animate-sheet { animation: sheet 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
 @utility animate-up { animation: up 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
 @utility animate-rise { animation: rise 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); }
 @utility animate-fade { animation: fade 0.15s ease-out; }
