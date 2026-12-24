@@ -352,7 +352,7 @@ export function Sheet({ title, onClose, children, footer, width = 480 }: { title
 }
 
 /** A button that opens a small list of choices (on a phone, from the bottom of the screen). */
-export function Menu({ trigger, children, align = 'right', side = 'bottom', className }: { trigger: ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right'; side?: 'top' | 'bottom'; className?: string }) {
+export function Menu({ trigger, children, align = 'right', side = 'bottom', full, className }: { trigger: ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right'; side?: 'top' | 'bottom'; full?: boolean; className?: string }) {
   const [open, setOpen] = useState(false)
   const phone = usePhone()
   const ref = useRef<HTMLDivElement>(null)
@@ -363,8 +363,8 @@ export function Menu({ trigger, children, align = 'right', side = 'bottom', clas
     return () => window.removeEventListener('mousedown', onDown)
   }, [open, phone])
   return (
-    <div ref={ref} className="relative inline-flex">
-      <span onClick={(e) => { e.stopPropagation(); setOpen((o) => !o) }} className="inline-flex">{trigger}</span>
+    <div ref={ref} className={cx('relative', full ? 'flex' : 'inline-flex')}>
+      <span onClick={(e) => { e.stopPropagation(); setOpen((o) => !o) }} className={full ? 'min-w-0 flex-1' : 'inline-flex'}>{trigger}</span>
       {open && phone && <BottomSheet onClose={() => setOpen(false)}>{children(() => setOpen(false))}</BottomSheet>}
       {open && !phone && (
         <div className={cx('animate-rise absolute z-30 max-h-80 min-w-48 overflow-y-auto rounded-2xl border border-line-strong bg-overlay p-1.5 shadow-2xl', side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5', align === 'right' ? 'right-0' : 'left-0', className)}>

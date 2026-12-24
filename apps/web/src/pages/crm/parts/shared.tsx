@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { MoreHorizontal, Plus, Trash2 } from 'lucide-react'
+import { Cake, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
 import { useTeam } from '@/lib/auth'
 import { run, sb, unwrap, useQ } from '@/lib/data'
 import { useTouch } from '@/lib/screen'
 import type { Bot, Contact, ContactNote, Folder, Tag } from '@/lib/types'
-import { fullTime } from '@/lib/util'
+import { toast } from '@/lib/toast'
+import { birthdayInfo, cx, fullTime } from '@/lib/util'
 import { Button, Confirm, Input, Menu, MenuItem, Select } from '@/ui'
 import { TagChoices, TagPill, useTagBook } from './tags'
 
@@ -131,6 +132,48 @@ export function FolderSelect({ contact }: { contact: Contact }) {
       <option value="">No folder</option>
       {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
     </Select>
+  )
+}
+
+/** A customer's birthday. Saves as soon as a whole date is in, or when leaving the field (that is also how it is cleared).
+ * Give it the customer's id as `key`, so one customer's date never shows (or saves) on the next. */
+export function BirthdayInput({ contact: c }: { contact: Contact }) {
+  const now = new Date()
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const saved = useRef(c.birthday ?? '')
+  const possible = (v: string) => v >= '1900-01-01' && v <= today
+  const save = (v: string) => {
+    if (v === saved.current) return
+    saved.current = v
+    run(sb.from('contacts').update({ birthday: v || null }).eq('id', c.id))
+  }
+  return (
+    <Input
+      type="date"
+      aria-label="Birthday"
+      min="1900-01-01"
+      max={today}
+      defaultValue={c.birthday ?? ''}
+      // While typing a year, "0019" is not a date yet, and a half-typed date reads as empty: both wait.
+      onChange={(e) => possible(e.target.value) && save(e.target.value)}
+      onBlur={(e) => {
+        const v = e.target.value
+        if (!e.target.validity.badInput && (v === '' || possible(v))) return save(v)
+        toast('That birthday is not a possible date')
+        e.target.value = saved.current
+      }}
+    />
+  )
+}
+
+/** "12 Mar", standing out from a week before. */
+export function Birthday({ date, className }: { date: string; className?: string }) {
+  const { day, inDays, age } = birthdayInfo(date)
+  const when = inDays === 0 ? 'Today' : inDays === 1 ? 'Tomorrow' : day
+  return (
+    <span title={`Birthday ${day} · ${age} years old`} className={cx('inline-flex items-center gap-1.5 text-[12.5px] whitespace-nowrap', inDays <= 7 ? 'text-warn' : 'text-muted', className)}>
+      <Cake size={13} strokeWidth={1.7} className="shrink-0" />{when}
+    </span>
   )
 }
 

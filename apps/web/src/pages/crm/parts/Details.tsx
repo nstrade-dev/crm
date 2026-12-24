@@ -5,7 +5,8 @@ import { toast } from '@/lib/toast'
 import type { Contact, Conversation, Followup, Ticket } from '@/lib/types'
 import { fullTime } from '@/lib/util'
 import { Avatar, Button, Input, Pill } from '@/ui'
-import { contactName, FolderSelect, Notes, onEnter, Section, TagEditor } from './shared'
+import { PhaseSection } from './phases'
+import { BirthdayInput, contactName, FolderSelect, Notes, onEnter, Section, TagEditor } from './shared'
 import { TICKET_STATUS } from './tickets'
 
 /** The details as a column beside the chat, on screens with room for it. */
@@ -25,8 +26,10 @@ export function Details({ conversation, contact }: { conversation: Conversation;
         </div>
       </div>
 
+      <PhaseSection contact={contact} />
       <Section title="Tags"><TagEditor contact={contact} /></Section>
       <Section title="Folder"><FolderSelect contact={contact} /></Section>
+      <Section title="Birthday"><BirthdayInput key={contact.id} contact={contact} /></Section>
       <Summary conversation={conversation} />
       <FollowUps conversationId={conversation.id} />
       <ContactTickets contactId={contact.id} conversationId={conversation.id} />

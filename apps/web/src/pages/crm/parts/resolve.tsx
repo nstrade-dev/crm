@@ -5,9 +5,10 @@ import { CircleCheck, Pencil, Plus, Settings2, Trash2 } from 'lucide-react'
 import { useTeam } from '@/lib/auth'
 import { run, sb, useQ } from '@/lib/data'
 import { useTouch } from '@/lib/screen'
-import type { ChatMark, TopicTemplate } from '@/lib/types'
+import type { ChatMark, Contact, TopicTemplate } from '@/lib/types'
 import { cx, fullTime } from '@/lib/util'
 import { Button, Input, Modal, Textarea } from '@/ui'
+import { PhaseChips, setPhase, usePhases } from './phases'
 import { onEnter } from './shared'
 import { Swatch, useTagBook } from './tags'
 
@@ -17,7 +18,8 @@ export function useTopicTemplates(): TopicTemplate[] {
 
 /**
  * Names the topic and resolves the chat at a message, or renames an already resolved topic (`mark`).
- * Resolving cannot happen without a title.
+ * Resolving cannot happen without a title, and the customer's phase: already picked when a teammate set it before,
+ * a real choice the first time.
  */
 export function ResolveDialog({ conversationId, messageId, mark, onClose }: {
   conversationId: string; messageId: string; mark?: ChatMark; onClose: () => void
@@ -28,11 +30,19 @@ export function ResolveDialog({ conversationId, messageId, mark, onClose }: {
   const [managing, setManaging] = useState(false)
   const [busy, setBusy] = useState(false)
   const touch = useTouch() // no keyboard over the ready-made topics until someone wants to type
-  const ready = title.trim().length > 0
+  const phases = usePhases()
+  const chat = useQ<{ contact: Pick<Contact, 'id' | 'phase_id' | 'phase_at'> } | null>(['conversations+contacts', 'phase', conversationId], () =>
+    sb.from('conversations').select('id, contact:contacts(id, phase_id, phase_at)').eq('id', conversationId).maybeSingle().overrideTypes<{ contact: Pick<Contact, 'id' | 'phase_id' | 'phase_at'> }, { merge: false }>(), { enabled: !mark })
+  const contact = chat.data?.contact
+  const [picked, setPicked] = useState<string | null>(null)
+  const phase = picked ?? (contact?.phase_at ? contact.phase_id : null)
+  const phaseReady = Boolean(mark) || phases.length === 0 || (chat.isLoading ? false : !contact || phase !== null)
+  const ready = title.trim().length > 0 && phaseReady
 
   async function save() {
     if (!ready || busy) return
     setBusy(true)
+    if (!mark && contact && picked && (picked !== contact.phase_id || !contact.phase_at) && (await setPhase(contact.id, picked)) === undefined) return setBusy(false)
     const ok = mark
       ? await run(sb.from('chat_marks').update({ title: title.trim(), note: note.trim() || null }).eq('id', mark.id))
       : await run(sb.from('chat_marks').insert({ conversation_id: conversationId, message_id: messageId, kind: 'close', title: title.trim(), note: note.trim() || null }))
@@ -87,6 +97,12 @@ export function ResolveDialog({ conversationId, messageId, mark, onClose }: {
         <div className="mb-1.5 text-[12.5px] text-muted">Topic title <span className="text-bad">*</span></div>
         <Input autoFocus={!touch} placeholder="e.g. Deposit question" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} onKeyDown={onEnter(save)} />
       </label>
+      {!mark && phases.length > 0 && (
+        <div>
+          <div className="mb-2 text-[12.5px] text-muted">Customer phase <span className="text-bad">*</span></div>
+          <PhaseChips phases={phases} value={phase} onChange={setPicked} />
+        </div>
+      )}
       <label className="block">
         <div className="mb-1.5 text-[12.5px] text-muted">Note <span className="text-faint">(optional)</span></div>
         <Textarea placeholder="How it was solved, what to follow up" value={note} onChange={(e) => setNote(e.target.value)} className="min-h-20" />

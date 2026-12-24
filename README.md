@@ -30,7 +30,7 @@ One dashboard for the business: a Telegram CRM, link tracking, an AI content stu
 
 ## Setup
 
-**1. Database** — create a project at supabase.com, open *SQL Editor*, then paste and run each file in `supabase/migrations` in order (`0001_init.sql`, `0002_chatbot_menu.sql`, `0003_tracking.sql`, `0004_link_pixels.sql`, `0005_chat_insights.sql`, `0006_reactions.sql`, `0007_security.sql`, `0008_day_end.sql`, `0009_tag_counting.sql`, `0010_resolve_topics.sql`, `0011_tracking_view_only.sql`).
+**1. Database** — create a project at supabase.com, open *SQL Editor*, then paste and run each file in `supabase/migrations` in order (`0001_init.sql`, `0002_chatbot_menu.sql`, `0003_tracking.sql`, `0004_link_pixels.sql`, `0005_chat_insights.sql`, `0006_reactions.sql`, `0007_security.sql`, `0008_day_end.sql`, `0009_tag_counting.sql`, `0010_resolve_topics.sql`, `0011_tracking_view_only.sql`, `0012_contact_phases.sql`).
 Copy from *Settings → API*: the project URL, the `anon` key and the `service_role` key.
 
 **2. Engine** — on the VPS / PC that will do the work:
@@ -60,6 +60,8 @@ everyone else is invited from *Settings → Team*.
 | Owner | Everything |
 | Admin, Agent | CRM, and Tracking as view-only (links can still be copied). Admins also manage bots, the persona and the Calendar's layout |
 | Creator | Content only |
+
+**Phases** (Leads → Warm → Interest → NDA → Buy product) are the one required label on every customer, separate from tags. The team moves customers; only the owner changes the phases themselves, under *Contacts → Edit phases*.
 
 The page rules are in `can` (`apps/web/src/lib/auth.tsx`); who may change Tracking is also guarded in the database (`0011`).
 

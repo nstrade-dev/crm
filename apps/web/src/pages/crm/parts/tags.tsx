@@ -78,7 +78,7 @@ export function TagChoices({ query, exclude = [], onPick, canCreate }: { query: 
 
 // ── Managing tags ─────────────────────────────────────────
 
-function ColorDot({ value, onChange }: { value: string; onChange: (tone: Tone) => void }) {
+export function ColorDot({ value, onChange }: { value: string; onChange: (tone: Tone) => void }) {
   return (
     <Menu align="left" trigger={
       <button type="button" aria-label="Colour" className="flex size-9 shrink-0 items-center justify-center rounded-xl hover:bg-ink/[0.06]">

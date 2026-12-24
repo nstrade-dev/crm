@@ -27,6 +27,20 @@ export function ago(iso: string | null | undefined): string {
   return `${Math.floor(s / 86_400)}d`
 }
 
+/** A birthday ("1994-03-12") for display: the day, the age, and how many days until the next one (0 = today). */
+export function birthdayInfo(date: string) {
+  const [y, m, d] = date.split('-').map(Number)
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const thisYear = new Date(today.getFullYear(), m - 1, d)
+  const next = thisYear < today ? new Date(today.getFullYear() + 1, m - 1, d) : thisYear
+  return {
+    day: new Date(y, m - 1, d).toLocaleDateString([], { day: 'numeric', month: 'short' }),
+    age: today.getFullYear() - y - (thisYear > today ? 1 : 0),
+    inDays: Math.round((next.getTime() - today.getTime()) / DAY),
+  }
+}
+
 export function duration(seconds: number | null | undefined): string {
   if (seconds == null) return '–'
   if (seconds < 60) return `${Math.round(seconds)}s`

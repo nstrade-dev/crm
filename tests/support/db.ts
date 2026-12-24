@@ -22,10 +22,11 @@ const SUPABASE_SHIM = `
 
 export type Pg = PGlite;
 
-export async function makePg(): Promise<Pg> {
+/** `upTo`: stop after that migration ("0011"), to test what the next one does to existing data. */
+export async function makePg(upTo = '9999'): Promise<Pg> {
   const pg = new PGlite();
   await pg.exec(SUPABASE_SHIM);
-  for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
+  for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql') && f.slice(0, 4) <= upTo).sort()) {
     await pg.exec(readFileSync(join(MIGRATIONS, file), 'utf8'));
   }
   return pg;
