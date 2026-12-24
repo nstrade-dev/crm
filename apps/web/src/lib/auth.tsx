@@ -36,9 +36,15 @@ export function useMe(): Profile {
   return useContext(Ctx).me as Profile
 }
 
+/**
+ * What each role sees. The owner sees everything. Admins and agents work in the CRM and look at Tracking (view-only);
+ * creators only have Content. Hiding a page keeps the dashboard simple; what people may *change* is guarded in the database.
+ */
 export const can = {
+  owner: (r: Role) => r === 'owner',
   crm: (r: Role) => r !== 'creator',
-  content: (r: Role) => r !== 'agent',
+  content: (r: Role) => r === 'owner' || r === 'creator',
+  /** Runs the CRM: bots, the persona, the Calendar's layout and day end. */
   admin: (r: Role) => r === 'owner' || r === 'admin',
 }
 

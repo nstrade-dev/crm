@@ -30,7 +30,7 @@ One dashboard for the business: a Telegram CRM, link tracking, an AI content stu
 
 ## Setup
 
-**1. Database** — create a project at supabase.com, open *SQL Editor*, then paste and run each file in `supabase/migrations` in order (`0001_init.sql`, `0002_chatbot_menu.sql`, `0003_tracking.sql`, `0004_link_pixels.sql`, `0005_chat_insights.sql`, `0006_reactions.sql`, `0007_security.sql`, `0008_day_end.sql`, `0009_tag_counting.sql`, `0010_resolve_topics.sql`).
+**1. Database** — create a project at supabase.com, open *SQL Editor*, then paste and run each file in `supabase/migrations` in order (`0001_init.sql`, `0002_chatbot_menu.sql`, `0003_tracking.sql`, `0004_link_pixels.sql`, `0005_chat_insights.sql`, `0006_reactions.sql`, `0007_security.sql`, `0008_day_end.sql`, `0009_tag_counting.sql`, `0010_resolve_topics.sql`, `0011_tracking_view_only.sql`).
 Copy from *Settings → API*: the project URL, the `anon` key and the `service_role` key.
 
 **2. Engine** — on the VPS / PC that will do the work:
@@ -54,6 +54,17 @@ npm run deploy:web                         # builds and publishes to Cloudflare
 
 **4. First sign-in** — open the dashboard and create an account. The first account becomes the owner;
 everyone else is invited from *Settings → Team*.
+
+| Role | Sees |
+|---|---|
+| Owner | Everything |
+| Admin, Agent | CRM, and Tracking as view-only (links can still be copied). Admins also manage bots, the persona and the Calendar's layout |
+| Creator | Content only |
+
+The page rules are in `can` (`apps/web/src/lib/auth.tsx`); who may change Tracking is also guarded in the database (`0011`).
+
+**On a phone** the dashboard switches to one column with tabs at the bottom. Open it in the phone's browser and choose
+*Add to Home Screen* to use it full screen like an app. Holding a finger on a message does what right-clicking does on a computer.
 
 **5. Telegram** — create a bot with [@BotFather](https://t.me/BotFather), then *Bots → Add bot* and paste its token.
 To reply from a business account instead of a bot: enable *Business Mode* for the bot in BotFather, then in

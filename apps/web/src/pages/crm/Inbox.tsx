@@ -4,11 +4,12 @@ import { Check, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useMe, useTeam } from '@/lib/auth'
 import { run, sb, useQ } from '@/lib/data'
 import type { Live } from '@/lib/live'
+import { useMedia } from '@/lib/screen'
 import type { Conversation } from '@/lib/types'
 import { cx, shortTime } from '@/lib/util'
-import { Avatar, Button, Empty, Menu, Segmented, Select, Spinner, Toggle } from '@/ui'
+import { Avatar, Button, Empty, Menu, Segmented, Select, Sheet, Spinner, Toggle } from '@/ui'
 import { Chat } from './parts/Chat'
-import { Details } from './parts/Details'
+import { Details, DetailsPanel } from './parts/Details'
 import { CONTACT_TABLES, contactName, safeTerm, useBots } from './parts/shared'
 import { Swatch, useTagBook } from './parts/tags'
 
@@ -102,7 +103,10 @@ export default function Inbox() {
   const me = useMe()
   const [tab, setTab] = useState<Tab>('open')
   const [search, setSearch] = useState('')
-  const [details, setDetails] = useState(true)
+  // The customer's details sit beside the chat when there is room, and open over it when there is not.
+  const wide = useMedia('(width >= 80rem)')
+  const [beside, setBeside] = useState(true)
+  const [over, setOver] = useState(false)
   const [limit, setLimit] = useState(PAGE)
   const [sort, setSort] = useSavedSort()
   const [filters, setFilters] = useState<Filters>(NO_FILTERS)
@@ -139,13 +143,13 @@ export default function Inbox() {
 
   return (
     <div className="flex h-full min-w-0">
-      <div className="flex w-[340px] shrink-0 flex-col border-r border-line">
-        <header className="flex h-[76px] shrink-0 items-center justify-between pr-4 pl-6">
+      <div className={cx('flex w-[340px] shrink-0 flex-col border-r border-line max-lg:w-full max-lg:border-r-0', id && 'max-lg:hidden')}>
+        <header className="flex h-[76px] shrink-0 items-center justify-between pr-4 pl-6 max-lg:h-[60px] max-lg:pl-4">
           <h1 className="text-[21px] font-medium tracking-[-0.03em]">Inbox</h1>
           <Segmented value={tab} onChange={(t) => view(() => setTab(t))} options={TABS} />
         </header>
         <div className="mx-4 mb-2 flex shrink-0 items-center gap-2">
-          <label className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-line bg-ink/[0.03] px-3.5 text-muted focus-within:border-line-strong">
+          <label className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-line bg-ink/[0.03] px-3.5 text-muted max-lg:h-11 focus-within:border-line-strong">
             <Search size={15} strokeWidth={1.8} />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" className="h-full min-w-0 flex-1 bg-transparent text-fg" />
           </label>
@@ -165,7 +169,7 @@ export default function Inbox() {
             <button
               key={c.id}
               onClick={() => navigate(`/inbox/${c.id}`)}
-              className={cx('flex h-[68px] w-full items-center gap-3 rounded-2xl px-3 text-left transition-colors', c.id === id ? 'bg-ink/[0.07]' : 'hover:bg-ink/[0.035]')}
+              className={cx('flex h-[68px] w-full items-center gap-3 rounded-2xl px-3 text-left transition-colors max-lg:h-[72px] max-lg:px-2 max-lg:active:bg-ink/[0.05]', c.id === id ? 'bg-ink/[0.07]' : 'hover:bg-ink/[0.035]')}
             >
               <Avatar name={contactName(c.contact)} size={40} />
               <div className="min-w-0 flex-1">
@@ -202,15 +206,18 @@ export default function Inbox() {
 
       {conversation ? (
         <>
-          <Chat key={conversation.id} conversation={conversation} details={details} onToggleDetails={() => setDetails((d) => !d)} />
-          {details && conversation.contact && <Details conversation={conversation} contact={conversation.contact} />}
+          <Chat key={conversation.id} conversation={conversation} details={wide ? beside : over} onToggleDetails={() => (wide ? setBeside((d) => !d) : setOver(true))} />
+          {wide && beside && conversation.contact && <DetailsPanel conversation={conversation} contact={conversation.contact} />}
+          {!wide && over && conversation.contact && (
+            <Sheet title="Customer" width={380} onClose={() => setOver(false)}><Details conversation={conversation} contact={conversation.contact} /></Sheet>
+          )}
         </>
       ) : (
-        <div className="min-w-0 flex-1">
+        <div className={cx('min-w-0 flex-1', !id && 'max-lg:hidden')}>
           {id && current.isLoading ? <Spinner /> : bots.data?.length === 0 ? (
             <Empty action={<Button variant="primary" onClick={() => navigate('/bots')}>Connect a Telegram bot</Button>}>No bot connected</Empty>
           ) : (
-            <Empty>Select a conversation</Empty>
+            <Empty action={id && <Button onClick={() => navigate('/inbox')}>Back to Inbox</Button>}>{id ? 'This chat was not found' : 'Select a conversation'}</Empty>
           )}
         </div>
       )}
@@ -234,7 +241,7 @@ function ViewMenu({ tab, sort, filters: f, onSort, onFilters, showBots }: {
       trigger={
         <button
           aria-label="Sort and filter"
-          className={cx('relative flex size-10 shrink-0 items-center justify-center rounded-xl border transition-colors', count ? 'border-line-strong bg-ink/[0.07] text-fg' : 'border-line bg-ink/[0.03] text-muted hover:text-fg')}
+          className={cx('relative flex size-10 shrink-0 items-center justify-center rounded-xl border transition-colors max-lg:size-11', count ? 'border-line-strong bg-ink/[0.07] text-fg' : 'border-line bg-ink/[0.03] text-muted hover:text-fg')}
         >
           <SlidersHorizontal size={15} strokeWidth={1.8} />
           {count > 0 && <span className="absolute -top-1.5 -right-1.5 flex size-[18px] items-center justify-center rounded-full bg-fg text-[10.5px] font-medium text-panel tabular-nums">{count}</span>}
@@ -242,7 +249,7 @@ function ViewMenu({ tab, sort, filters: f, onSort, onFilters, showBots }: {
       }
     >
       {() => (
-        <div className="w-72 space-y-3.5 p-2.5">
+        <div className="w-72 space-y-3.5 p-2.5 max-lg:w-full max-lg:space-y-5 max-lg:px-3">
           <Field label="Sort">
             <Segmented value={sort} onChange={onSort} options={SORTS} />
           </Field>
@@ -267,7 +274,7 @@ function ViewMenu({ tab, sort, filters: f, onSort, onFilters, showBots }: {
                   <Segmented value={f.match} onChange={(match) => set({ match })} options={[{ value: 'any', label: 'Any' }, { value: 'all', label: 'All' }]} />
                 )}
               </div>
-              <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
+              <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto max-lg:max-h-none max-lg:gap-2">
                 {tags.map((t) => {
                   const on = f.tags.includes(t.id)
                   return (
@@ -276,7 +283,7 @@ function ViewMenu({ tab, sort, filters: f, onSort, onFilters, showBots }: {
                       aria-pressed={on}
                       onClick={() => set({ tags: on ? f.tags.filter((id) => id !== t.id) : [...f.tags, t.id] })}
                       className={cx(
-                        'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors',
+                        'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors max-lg:h-9 max-lg:px-3.5 max-lg:text-[13px]',
                         on ? 'border-line-strong bg-ink/[0.1] text-fg' : 'border-line text-muted hover:border-line-strong hover:text-fg',
                       )}
                     >
@@ -347,7 +354,7 @@ function ActiveFilters({ filters: f, sort, tab, onFilters, onSort }: { filters: 
           key={c.key}
           onClick={c.clear}
           aria-label="Remove filter"
-          className="group inline-flex h-7 items-center gap-1.5 rounded-full border border-line-strong bg-ink/[0.05] pr-2 pl-2.5 text-[12px] transition-colors hover:bg-ink/[0.09]"
+          className="group inline-flex h-7 items-center gap-1.5 rounded-full border border-line-strong bg-ink/[0.05] pr-2 pl-2.5 text-[12px] max-lg:h-8 transition-colors hover:bg-ink/[0.09]"
         >
           {c.label}
           <X size={12} strokeWidth={2} className="text-muted group-hover:text-fg" />

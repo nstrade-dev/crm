@@ -85,7 +85,7 @@ function ColorDot({ value, onChange }: { value: string; onChange: (tone: Tone) =
         <span className={cx('size-3.5 rounded-full', SWATCH[value as Tone] ?? SWATCH.gray)} />
       </button>
     }>
-      {(close) => <div className="w-[136px] p-1"><ColorPicker value={value} onChange={(t) => { onChange(t); close() }} /></div>}
+      {(close) => <div className="w-[136px] p-1 max-lg:w-full max-lg:pb-3"><ColorPicker value={value} onChange={(t) => { onChange(t); close() }} /></div>}
     </Menu>
   )
 }
@@ -105,13 +105,13 @@ function TagRow({ tag, onDelete, countable }: { tag: Tag; onDelete: () => void; 
           onClick={() => run(sb.from('tags').update({ on_messages: !on }).eq('id', tag.id))}
           className={cx(
             'inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[12px] whitespace-nowrap transition-all',
-            on ? 'border-line-strong bg-ink/[0.1] text-fg' : 'border-line text-muted opacity-0 group-hover:opacity-100 hover:text-fg focus-visible:opacity-100',
+            on ? 'border-line-strong bg-ink/[0.1] text-fg' : 'border-line text-muted opacity-0 group-hover:opacity-100 hover:text-fg focus-visible:opacity-100 touch:opacity-100',
           )}
         >
           <MessageSquare size={12} /> By message
         </button>
       )}
-      <Button variant="ghost" size="sm" icon={Trash2} aria-label={`Delete ${tag.name}`} onClick={onDelete} className="opacity-0 group-hover:opacity-100 focus:opacity-100" />
+      <Button variant="ghost" size="sm" icon={Trash2} aria-label={`Delete ${tag.name}`} onClick={onDelete} className="opacity-0 group-hover:opacity-100 focus:opacity-100 touch:opacity-100" />
     </div>
   )
 }
@@ -200,7 +200,7 @@ export function TagsEditor() {
                 onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== g.name && update(g, { name: e.target.value.trim() })}
                 className="!h-9 font-medium"
               />
-              <Button variant="ghost" size="sm" icon={Trash2} aria-label={`Delete ${g.name}`} onClick={() => setRemoving({ table: 'tag_groups', id: g.id, name: `${g.name} and its tags` })} className="opacity-0 group-hover:opacity-100 focus:opacity-100" />
+              <Button variant="ghost" size="sm" icon={Trash2} aria-label={`Delete ${g.name}`} onClick={() => setRemoving({ table: 'tag_groups', id: g.id, name: `${g.name} and its tags` })} className="opacity-0 group-hover:opacity-100 focus:opacity-100 touch:opacity-100" />
             </div>
             <div className="space-y-1.5 pl-3">
               {own.map((t) => <TagRow key={t.id} tag={t} onDelete={() => setRemoving({ table: 'tags', id: t.id, name: t.name })} />)}

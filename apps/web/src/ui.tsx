@@ -1,26 +1,33 @@
 // The design system. Every page is built from these pieces so the product stays visually consistent.
 import {
   useEffect, useRef, useState,
-  type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type ComponentProps,
+  type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type ComponentProps, type MouseEvent as ReactMouseEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { Loader2, X, type LucideIcon } from 'lucide-react'
+import { usePhone } from './lib/screen'
 import { cx, initials } from './lib/util'
 
 export const ICON = { size: 18, strokeWidth: 1.6 } as const
 
 // ── Page frame ──────────────────────────────────────────────
 
-/** Standard page: title on the left, a few actions on the right, content below. */
-export function Page({ title, actions, tabs, children, flush }: { title: ReactNode; actions?: ReactNode; tabs?: ReactNode; children?: ReactNode; flush?: boolean }) {
+// On a phone, tabs and filters each get their own row under the title, and scroll sideways if they do not fit.
+const phoneRow = 'max-lg:no-scrollbar max-lg:-mx-4 max-lg:w-[calc(100%+2rem)] max-lg:items-center max-lg:overflow-x-auto max-lg:px-4'
+
+/** Standard page: title on the left, filters and a few actions on the right, content below. */
+export function Page({ title, actions, tabs, filters, children, flush }: {
+  title: ReactNode; actions?: ReactNode; tabs?: ReactNode; filters?: ReactNode; children?: ReactNode; flush?: boolean
+}) {
   return (
     <div className="flex h-full min-w-0 flex-col">
-      <header className="flex h-[76px] shrink-0 items-center gap-4 px-8">
-        <h1 className="truncate text-[21px] font-medium tracking-[-0.03em]">{title}</h1>
-        {tabs}
-        <div className="ml-auto flex items-center gap-2">{actions}</div>
+      <header className="flex h-[76px] shrink-0 items-center gap-4 px-8 max-lg:h-auto max-lg:flex-wrap max-lg:gap-x-2 max-lg:gap-y-2.5 max-lg:px-4 max-lg:py-2.5">
+        <h1 className="min-w-0 truncate text-[21px] leading-[1.45] font-medium tracking-[-0.03em] max-lg:min-h-10 max-lg:content-center">{title}</h1>
+        {tabs && <div className={cx('contents max-lg:order-3 max-lg:flex', phoneRow)}>{tabs}</div>}
+        {filters && <div className={cx('flex items-center gap-2 max-lg:order-4 lg:ml-auto', phoneRow)}>{filters}</div>}
+        {actions && <div className={cx('flex shrink-0 items-center gap-2 max-lg:ml-auto', filters ? 'lg:-ml-2' : 'lg:ml-auto')}>{actions}</div>}
       </header>
-      <div className={cx('min-h-0 flex-1 overflow-y-auto', !flush && 'px-8 pb-8')}>{children}</div>
+      <div className={cx('min-h-0 flex-1 overflow-y-auto', !flush && 'px-8 pb-8 max-lg:px-4 max-lg:pt-1 max-lg:pb-6')}>{children}</div>
     </div>
   )
 }
@@ -43,7 +50,7 @@ export function Row({ children, onClick, active, className }: { children: ReactN
   return (
     <div
       onClick={onClick}
-      className={cx('flex min-h-[56px] items-center gap-3 px-5 py-2.5', onClick && 'cursor-pointer transition-colors hover:bg-ink/[0.03]', active && 'bg-ink/[0.05]', className)}
+      className={cx('flex min-h-[56px] items-center gap-3 px-5 py-2.5 max-lg:min-h-[60px] max-lg:px-4', onClick && 'cursor-pointer transition-colors hover:bg-ink/[0.03]', active && 'bg-ink/[0.05]', className)}
     >
       {children}
     </div>
@@ -61,17 +68,19 @@ export function Empty({ children, action }: { children: ReactNode; action?: Reac
 
 // ── Controls ────────────────────────────────────────────────
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'outline' | 'ghost' | 'danger'; size?: 'sm' | 'md'; icon?: LucideIcon; busy?: boolean }
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'outline' | 'ghost' | 'danger'; size?: 'sm' | 'md'; icon?: LucideIcon; busy?: boolean; compact?: boolean }
 
-export function Button({ variant = 'outline', size = 'md', icon: Icon, busy, className, children, disabled, ...rest }: ButtonProps) {
+/** `compact`: on a phone, only the icon is shown (the words stay for screen readers). */
+export function Button({ variant = 'outline', size = 'md', icon: Icon, busy, compact, className, children, disabled, ...rest }: ButtonProps) {
   return (
     <button
       {...rest}
       disabled={disabled || busy}
       className={cx(
         'inline-flex shrink-0 items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap transition-colors disabled:opacity-40',
-        size === 'md' ? 'h-9 px-4 text-[13.5px]' : 'h-7.5 px-3 text-[12.5px]',
-        !children && (size === 'md' ? 'w-9 !px-0' : 'w-7.5 !px-0'),
+        size === 'md' ? 'h-9 px-4 text-[13.5px] max-lg:h-10' : 'h-7.5 px-3 text-[12.5px] max-lg:h-9',
+        !children && (size === 'md' ? 'w-9 !px-0 max-lg:w-10' : 'w-7.5 !px-0 max-lg:w-9'),
+        compact && 'max-lg:w-10 max-lg:gap-0 max-lg:!px-0',
         variant === 'primary' && 'bg-fg text-panel hover:opacity-90',
         variant === 'outline' && 'border border-line bg-ink/[0.04] hover:border-line-strong hover:bg-ink/[0.08]',
         variant === 'ghost' && 'text-muted hover:bg-ink/[0.06] hover:text-fg',
@@ -79,8 +88,8 @@ export function Button({ variant = 'outline', size = 'md', icon: Icon, busy, cla
         className,
       )}
     >
-      {busy ? <Loader2 size={15} className="animate-spin" /> : Icon && <Icon size={size === 'md' ? 16 : 14} strokeWidth={1.7} />}
-      {children}
+      {busy ? <Loader2 size={15} className="animate-spin" /> : Icon && <Icon size={size === 'md' ? 16 : 14} strokeWidth={1.7} className="shrink-0" />}
+      {compact ? <span className="max-lg:sr-only">{children}</span> : children}
     </button>
   )
 }
@@ -88,7 +97,7 @@ export function Button({ variant = 'outline', size = 'md', icon: Icon, busy, cla
 const control = 'w-full rounded-xl border border-line bg-ink/[0.03] px-3.5 text-fg transition-colors hover:border-line-strong focus:border-line-strong focus:bg-ink/[0.05]'
 
 export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...rest} className={cx(control, 'h-10', className)} />
+  return <input {...rest} className={cx(control, 'h-10 max-lg:h-11', className)} />
 }
 
 export function Textarea({ className, ...rest }: ComponentProps<'textarea'>) {
@@ -96,7 +105,7 @@ export function Textarea({ className, ...rest }: ComponentProps<'textarea'>) {
 }
 
 export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...rest} className={cx(control, 'h-10', className)}>{children}</select>
+  return <select {...rest} className={cx(control, 'h-10 max-lg:h-11', className)}>{children}</select>
 }
 
 export function Field({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
@@ -116,7 +125,7 @@ export function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (on:
       aria-checked={on}
       disabled={disabled}
       onClick={(e) => { e.stopPropagation(); onChange(!on) }}
-      className={cx('relative h-[22px] w-[38px] shrink-0 rounded-full border transition-colors disabled:opacity-40', on ? 'border-transparent bg-fg' : 'border-line-strong bg-ink/[0.06]')}
+      className={cx('relative h-[22px] w-[38px] shrink-0 rounded-full border transition-colors before:absolute before:-inset-2.5 disabled:opacity-40', on ? 'border-transparent bg-fg' : 'border-line-strong bg-ink/[0.06]')}
     >
       <span className={cx('absolute top-[2px] size-4 rounded-full transition-all', on ? 'left-[18px] bg-panel' : 'left-[2px] bg-muted')} />
     </button>
@@ -126,7 +135,7 @@ export function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (on:
 /** Small switcher between a few views: [ Open | Mine | Closed ] */
 export function Segmented<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[] }) {
   return (
-    <div className="inline-flex h-9 items-center rounded-full border border-line bg-ink/[0.03] p-[3px]">
+    <div className="inline-flex h-9 shrink-0 items-center rounded-full border border-line bg-ink/[0.03] p-[3px] max-lg:h-10">
       {options.map((o) => (
         <button
           key={o.value}
@@ -174,7 +183,7 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (ton
           aria-label={tone}
           title={tone}
           onClick={() => onChange(tone)}
-          className={cx('flex size-6 items-center justify-center rounded-full border transition-colors', value === tone ? 'border-line-strong' : 'border-transparent hover:border-line')}
+          className={cx('flex size-6 items-center justify-center rounded-full border transition-colors max-lg:size-10', value === tone ? 'border-line-strong' : 'border-transparent hover:border-line')}
         >
           <span className={cx('size-3 rounded-full', SWATCH[tone])} />
         </button>
@@ -226,10 +235,10 @@ export function Spinner() {
 /** A big number with a quiet label, for analytics. */
 export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }) {
   return (
-    <Card className="px-5 py-4">
+    <Card className="px-5 py-4 max-lg:rounded-[20px] max-lg:px-3.5 max-lg:py-3">
       <div className="text-[12.5px] text-muted">{label}</div>
-      <div className="mt-1.5 flex items-baseline gap-2">
-        <span className="text-[28px] font-medium tracking-[-0.04em]">{value}</span>
+      <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 max-lg:mt-0.5">
+        <span className="text-[28px] max-lg:text-[24px] font-medium tracking-[-0.04em]">{value}</span>
         {hint && <span className="text-[12.5px] text-muted">{hint}</span>}
       </div>
     </Card>
@@ -246,57 +255,118 @@ export function useEscape(onClose: () => void) {
   }, [onClose])
 }
 
+/** Closes when the dark area around a panel is pressed, but not when a drag that began inside (selecting text) ends there. */
+function useScrim(onClose: () => void) {
+  const began = useRef(false)
+  return {
+    onMouseDown: (e: ReactMouseEvent) => { began.current = e.target === e.currentTarget },
+    onClick: (e: ReactMouseEvent) => {
+      e.stopPropagation() // a panel opened from a row is not a click on that row
+      if (e.target === e.currentTarget && began.current) onClose()
+    },
+  }
+}
+
+/** On a phone, menus and small panels come up from the bottom, within reach of the thumb. */
+export function BottomSheet({ onClose, children, className }: { onClose: () => void; children: ReactNode; className?: string }) {
+  useEscape(onClose)
+  return createPortal(
+    <div {...useScrim(onClose)} className="animate-fade fixed inset-x-0 top-0 z-[55] flex h-(--app-h) flex-col justify-end bg-scrim">
+      <div role="dialog" className="animate-up flex max-h-[85%] flex-col rounded-t-[26px] border-t border-line-strong bg-overlay shadow-2xl">
+        <span className="mx-auto mt-2.5 mb-1.5 h-1 w-9 shrink-0 rounded-full bg-ink/20" />
+        <div className={cx('min-h-0 overflow-y-auto overscroll-contain px-2 pb-safe-3', className)}>{children}</div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+/** A small panel under its button (on a phone, from the bottom). The caller keeps `open`, so it can hold unsaved changes. */
+export function Popover({ open, onClose, trigger, width, children }: { open: boolean; onClose: () => void; trigger: ReactNode; width: number; children: ReactNode }) {
+  const phone = usePhone()
+  const ref = useRef<HTMLDivElement>(null)
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    if (!open || phone) return
+    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && close.current()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close.current()
+    window.addEventListener('mousedown', away)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', away)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open, phone])
+  return (
+    <div ref={ref} className="relative">
+      {trigger}
+      {open && (phone
+        ? <BottomSheet onClose={onClose} className="!px-5 pt-1.5">{children}</BottomSheet>
+        : <div style={{ width }} className="animate-rise absolute top-full right-0 z-30 mt-2 rounded-[22px] border border-line-strong bg-overlay p-4 shadow-2xl">{children}</div>)}
+    </div>
+  )
+}
+
+// On a phone, footer buttons share the width so they are easy to hit.
+const footerBar = 'flex items-center justify-end gap-2 max-lg:px-5 max-lg:pt-3 max-lg:pb-safe-4 max-lg:[&>button]:h-11 max-lg:[&>button]:flex-1'
+
 export function Modal({ title, onClose, children, footer, wide }: { title?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   useEscape(onClose)
   return createPortal(
-    <div className="animate-fade fixed inset-0 z-50 flex items-center justify-center bg-scrim p-6 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={cx('animate-rise flex max-h-full w-full flex-col rounded-[28px] border border-line-strong bg-overlay shadow-2xl', wide ? 'max-w-3xl' : 'max-w-lg')}>
+    <div className="animate-fade fixed inset-0 z-50 flex items-center justify-center bg-scrim p-6 backdrop-blur-sm max-lg:bottom-auto max-lg:h-(--app-h) max-lg:items-end max-lg:p-0" {...useScrim(onClose)}>
+      <div className={cx(
+        'flex max-h-full w-full flex-col rounded-[28px] border border-line-strong bg-overlay shadow-2xl lg:animate-rise',
+        'max-lg:animate-up max-lg:max-h-[94%] max-lg:rounded-b-none max-lg:border-x-0 max-lg:border-b-0', wide ? 'lg:max-w-3xl' : 'lg:max-w-lg',
+      )}>
         {title && (
-          <div className="flex items-center justify-between px-7 pt-6 pb-1">
+          <div className="flex items-center justify-between px-7 pt-6 pb-1 max-lg:px-5 max-lg:pt-4">
             <h2 className="text-[17px] font-medium tracking-[-0.02em]">{title}</h2>
-            <Button variant="ghost" size="sm" icon={X} onClick={onClose} className="-mr-2" />
+            <Button variant="ghost" size="sm" icon={X} aria-label="Close" onClick={onClose} className="-mr-2" />
           </div>
         )}
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-7 py-5">{children}</div>
-        {footer && <div className="flex items-center justify-end gap-2 px-7 pb-6">{footer}</div>}
+        <div className={cx('min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-7 py-5 max-lg:px-5 max-lg:py-4', !footer && 'max-lg:pb-safe-6')}>{children}</div>
+        {footer && <div className={cx(footerBar, 'lg:px-7 lg:pb-6')}>{footer}</div>}
       </div>
     </div>,
     document.body,
   )
 }
 
-/** A panel that slides in from the right, for looking at or editing one item without leaving the list. */
+/** A panel that slides in from the right, for looking at or editing one item without leaving the list. Full screen on a phone. */
 export function Sheet({ title, onClose, children, footer, width = 480 }: { title?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; width?: number }) {
   useEscape(onClose)
   return createPortal(
-    <div className="animate-fade fixed inset-0 z-40 flex justify-end bg-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div style={{ width }} className="animate-slide m-3 flex max-w-full flex-col rounded-[28px] border border-line-strong bg-overlay shadow-2xl">
-        <div className="flex h-[68px] shrink-0 items-center justify-between gap-3 px-7">
+    <div className="animate-fade fixed inset-0 z-40 flex justify-end bg-scrim max-lg:bottom-auto max-lg:h-(--app-h)" {...useScrim(onClose)}>
+      <div style={{ width }} className="animate-slide flex max-w-full flex-col bg-overlay pt-[env(safe-area-inset-top)] shadow-2xl max-lg:!w-full lg:m-3 lg:rounded-[28px] lg:border lg:border-line-strong">
+        <div className="flex h-[68px] shrink-0 items-center justify-between gap-3 px-7 max-lg:h-14 max-lg:px-5">
           <h2 className="truncate text-[17px] font-medium tracking-[-0.02em]">{title}</h2>
-          <Button variant="ghost" size="sm" icon={X} onClick={onClose} className="-mr-2" />
+          <Button variant="ghost" size="sm" icon={X} aria-label="Close" onClick={onClose} className="-mr-2" />
         </div>
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-7 pb-6">{children}</div>
-        {footer && <div className="flex items-center justify-end gap-2 border-t border-line px-7 py-4">{footer}</div>}
+        <div className={cx('min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-7 pb-6 max-lg:px-5', !footer && 'max-lg:pb-safe-6')}>{children}</div>
+        {footer && <div className={cx(footerBar, 'border-t border-line lg:px-7 lg:py-4')}>{footer}</div>}
       </div>
     </div>,
     document.body,
   )
 }
 
-/** A button that opens a small list of choices. */
+/** A button that opens a small list of choices (on a phone, from the bottom of the screen). */
 export function Menu({ trigger, children, align = 'right', side = 'bottom', className }: { trigger: ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right'; side?: 'top' | 'bottom'; className?: string }) {
   const [open, setOpen] = useState(false)
+  const phone = usePhone()
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!open) return
+    if (!open || phone) return
     const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
     window.addEventListener('mousedown', onDown)
     return () => window.removeEventListener('mousedown', onDown)
-  }, [open])
+  }, [open, phone])
   return (
     <div ref={ref} className="relative inline-flex">
       <span onClick={(e) => { e.stopPropagation(); setOpen((o) => !o) }} className="inline-flex">{trigger}</span>
-      {open && (
+      {open && phone && <BottomSheet onClose={() => setOpen(false)}>{children(() => setOpen(false))}</BottomSheet>}
+      {open && !phone && (
         <div className={cx('animate-rise absolute z-30 max-h-80 min-w-48 overflow-y-auto rounded-2xl border border-line-strong bg-overlay p-1.5 shadow-2xl', side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5', align === 'right' ? 'right-0' : 'left-0', className)}>
           {children(() => setOpen(false))}
         </div>
@@ -309,7 +379,7 @@ export function MenuItem({ children, onClick, icon: Icon, danger, active }: { ch
   return (
     <button
       onClick={(e) => { e.stopPropagation(); onClick() }}
-      className={cx('flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-left text-[13.5px] whitespace-nowrap transition-colors hover:bg-ink/[0.07]', danger && 'text-bad', active && 'bg-ink/[0.07]')}
+      className={cx('flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-left text-[13.5px] whitespace-nowrap transition-colors hover:bg-ink/[0.07] max-lg:h-12 max-lg:gap-3.5 max-lg:text-[15px]', danger && 'text-bad', active && 'bg-ink/[0.07]')}
     >
       {Icon && <Icon size={15} strokeWidth={1.7} className="opacity-70" />}
       {children}
@@ -317,8 +387,12 @@ export function MenuItem({ children, onClick, icon: Icon, danger, active }: { ch
   )
 }
 
-/** A menu that opens where the pointer is, for right-click actions. */
-export function ContextMenu({ x, y, onClose, children }: { x: number; y: number; onClose: () => void; children: ReactNode }) {
+/** A menu for right-clicking (it opens where the pointer is) or, on a phone, for holding a finger on something. */
+export function ContextMenu(props: { x: number; y: number; onClose: () => void; children: ReactNode }) {
+  return usePhone() ? <BottomSheet onClose={props.onClose}>{props.children}</BottomSheet> : <PointerMenu {...props} />
+}
+
+function PointerMenu({ x, y, onClose, children }: { x: number; y: number; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: 0, top: 0, ready: false })
   useEscape(onClose)
@@ -355,7 +429,7 @@ export function ContextMenu({ x, y, onClose, children }: { x: number; y: number;
 }
 
 export function MenuLabel({ children }: { children: ReactNode }) {
-  return <div className="px-3 pt-1.5 pb-1 text-[11.5px] text-faint">{children}</div>
+  return <div className="px-3 pt-1.5 pb-1 text-[11.5px] text-faint max-lg:text-[12.5px]">{children}</div>
 }
 
 export function MenuDivider() {

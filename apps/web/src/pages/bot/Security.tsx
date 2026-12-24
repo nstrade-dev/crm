@@ -65,17 +65,17 @@ export default function Security() {
           { value: 'activity', label: 'Activity' },
         ]} />
       }
-      actions={
+      filters={
         <>
-          <button title={reactor.online && reactor.host ? `Running on ${reactor.host}` : undefined} onClick={() => setGuide(reactor.online ? 'dashboard' : 'vps')} className="mr-1 flex h-9 items-center gap-2 rounded-full px-3 text-[13px] text-muted transition-colors hover:bg-ink/[0.05] hover:text-fg">
+          <button title={reactor.online && reactor.host ? `Running on ${reactor.host}` : undefined} onClick={() => setGuide(reactor.online ? 'dashboard' : 'vps')} className="mr-1 flex h-9 shrink-0 items-center gap-2 rounded-full px-3 text-[13px] text-muted transition-colors hover:bg-ink/[0.05] hover:text-fg">
             <Dot tone={reactor.loading ? 'gray' : reactor.online ? 'green' : 'red'} />
             {reactor.online ? 'Reactor online' : 'Reactor offline'}
           </button>
           <Button variant="ghost" icon={Send} onClick={() => setReports(true)}>{reportTo ? `Reports → ${reportTo}` : 'Reports'}</Button>
           <Button variant="outline" icon={CircleAlert} aria-label="How Security works" title="How Security works" onClick={() => setGuide('dashboard')} />
-          {tab === 'groups' && <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add group</Button>}
         </>
       }
+      actions={tab === 'groups' && <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add group</Button>}
     >
       <NextStep
         steps={[
@@ -87,7 +87,7 @@ export default function Security() {
         ]}
       />
 
-      <div className="mb-6 grid grid-cols-3 gap-4">
+      <div className="mb-6 grid grid-cols-3 gap-4 max-lg:mb-4 max-lg:gap-2">
         <Stat label="Removed today" value={today.data?.length ?? 0} hint={today.data?.length ? <button className="underline hover:text-fg" onClick={() => pick('activity')}>See who</button> : undefined} />
         <Stat label="Groups guarded" value={<>{ready}<span className="text-muted"> / {chats.data?.length ?? 0}</span></>} />
         <Stat label="Rules on" value={activeRules} />
@@ -142,6 +142,7 @@ function Groups({ chats, loading, accounts, onAdd }: { chats?: SecurityChat[]; l
               <span className="flex size-[34px] shrink-0 items-center justify-center rounded-full border border-line bg-ink/[0.05] text-muted">
                 <ShieldCheck size={16} strokeWidth={1.6} />
               </span>
+              <div className="contents max-lg:block max-lg:min-w-0 max-lg:flex-1">
               <div className="min-w-0 flex-[1.4]">
                 <div className="truncate font-medium">{c.title || c.chat}</div>
                 <div className="truncate text-[12.5px] text-muted">{c.title ? c.chat : ' '}</div>
@@ -149,9 +150,10 @@ function Groups({ chats, loading, accounts, onAdd }: { chats?: SecurityChat[]; l
               <div className="min-w-0 flex-1 truncate text-[12.5px] text-muted">
                 {g ? <>Guard: <span className="text-fg/90">{accountName(g)}</span>{g.status !== 'online' && ' (offline)'}</> : 'No guard picked'}
               </div>
-              <div className="flex w-52 min-w-0 items-center gap-2 text-[12.5px]" title={c.status_detail ?? undefined}>
+              <div className="flex w-52 min-w-0 items-center gap-2 text-[12.5px] max-lg:w-auto" title={c.status_detail ?? undefined}>
                 <Dot tone={c.enabled ? TONE[c.status] : 'gray'} />
                 <span className="truncate text-muted">{!c.enabled ? 'Paused' : c.status === 'ready' ? 'Guarding' : c.status_detail || (c.status === 'checking' ? 'Checking…' : 'Problem')}</span>
+              </div>
               </div>
               <Toggle on={c.enabled} onChange={(enabled) => write(sb.from('security_chats').update({ enabled }).eq('id', c.id), 'security_chats')} />
             </Row>

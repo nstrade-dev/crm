@@ -1,22 +1,28 @@
 import { useState, type ReactNode } from 'react'
-import { Plus } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { ArrowLeft, Plus } from 'lucide-react'
 import { can, useMe } from '@/lib/auth'
 import { run, runJob, sb, useQ } from '@/lib/data'
+import { useBack, usePhone } from '@/lib/screen'
 import type { KbDoc } from '@/lib/types'
 import { cx } from '@/lib/util'
 import { Button, Empty, Input, Modal, Spinner, Toggle } from '@/ui'
 import { onEnter, RowMenu, useAutosave } from './parts/shared'
 
 const PERSONA = 'persona'
-const editor = 'min-h-0 w-full flex-1 resize-none bg-transparent px-10 pb-10 text-[15px] leading-[1.7]'
+const editor = 'min-h-0 w-full flex-1 resize-none bg-transparent px-10 pb-10 text-[15px] leading-[1.7] max-lg:px-4 max-lg:pb-safe-4'
 
 export default function Knowledge() {
   const admin = can.admin(useMe().role)
   const docs = useQ<KbDoc[]>(['kb_docs'], () => sb.from('kb_docs').select('id, title, content, enabled, updated_at').order('title'))
-  const [picked, setPicked] = useState<string | null>(null)
+  // On a phone the list and the document are two screens. The open document is in the address, so Back returns to the list.
+  const phone = usePhone()
+  const [params, setParams] = useSearchParams()
+  const picked = params.get('d')
+  const setPicked = (id: string | null) => setParams(id ? { d: id } : {}, { replace: !phone || !id })
   const [trying, setTrying] = useState(false)
 
-  const selected = picked ?? docs.data?.[0]?.id ?? (admin ? PERSONA : null)
+  const selected = picked ?? (phone ? null : docs.data?.[0]?.id ?? (admin ? PERSONA : null))
   const doc = docs.data?.find((d) => d.id === selected)
 
   async function create() {
@@ -26,8 +32,8 @@ export default function Knowledge() {
 
   return (
     <div className="flex h-full min-w-0">
-      <div className="flex w-[320px] shrink-0 flex-col border-r border-line">
-        <header className="flex h-[76px] shrink-0 items-center gap-2 pr-4 pl-6">
+      <div className={cx('flex w-[320px] shrink-0 flex-col border-r border-line max-lg:w-full max-lg:border-r-0', selected && 'max-lg:hidden')}>
+        <header className="flex h-[76px] shrink-0 items-center gap-2 pr-4 pl-6 max-lg:h-[60px] max-lg:pl-4">
           <h1 className="mr-auto text-[21px] font-medium tracking-[-0.03em]">Knowledge</h1>
           <Button onClick={() => setTrying(true)}>Try it</Button>
           <Button variant="primary" icon={Plus} aria-label="New document" onClick={create} />
@@ -48,7 +54,7 @@ export default function Knowledge() {
         </div>
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={cx('flex min-w-0 flex-1 flex-col', !selected && Boolean(docs.data?.length) && 'max-lg:hidden')}>
         {selected === PERSONA ? <PersonaEditor /> : doc ? <DocEditor key={doc.id} doc={doc} onDeleted={() => setPicked(null)} /> : !docs.isLoading && (
           <Empty action={<Button variant="primary" onClick={create}>New document</Button>}>No documents</Empty>
         )}
@@ -63,7 +69,7 @@ function Item({ active, muted, onClick, children }: { active: boolean; muted?: b
   return (
     <div
       onClick={onClick}
-      className={cx('flex h-11 cursor-pointer items-center gap-3 rounded-[14px] px-3.5 font-medium transition-colors', active ? 'bg-ink/[0.07]' : 'hover:bg-ink/[0.035]', muted && 'text-muted')}
+      className={cx('flex h-11 cursor-pointer items-center gap-3 rounded-[14px] px-3.5 font-medium transition-colors max-lg:h-13', active ? 'bg-ink/[0.07]' : 'hover:bg-ink/[0.035]', muted && 'text-muted')}
     >
       {children}
     </div>
@@ -76,14 +82,15 @@ function DocEditor({ doc, onDeleted }: { doc: KbDoc; onDeleted: () => void }) {
 
   return (
     <>
-      <header className="flex h-[76px] shrink-0 items-center gap-3 pr-5 pl-10">
+      <header className="flex h-[76px] shrink-0 items-center gap-3 pr-5 pl-10 max-lg:h-[60px] max-lg:gap-1 max-lg:px-2">
+        <BackToList />
         <input
           aria-label="Title"
           value={draft.title}
           onChange={(e) => setDraft({ ...draft, title: e.target.value })}
           onBlur={flush}
           placeholder="Title"
-          className="min-w-0 flex-1 bg-transparent text-[21px] font-medium tracking-[-0.03em]"
+          className="min-w-0 flex-1 bg-transparent text-[21px] max-lg:!text-[19px] font-medium tracking-[-0.03em]"
         />
         <RowMenu what={doc.title || 'document'} onDelete={async () => { await run(sb.from('kb_docs').delete().eq('id', doc.id)); onDeleted() }} />
       </header>
@@ -99,6 +106,11 @@ function DocEditor({ doc, onDeleted }: { doc: KbDoc; onDeleted: () => void }) {
   )
 }
 
+function BackToList() {
+  const back = useBack('/knowledge')
+  return <Button variant="ghost" icon={ArrowLeft} aria-label="Back" onClick={back} className="lg:hidden" />
+}
+
 /** How the AI speaks to customers. Sits on top of every knowledge document. */
 function PersonaEditor() {
   const persona = useQ<{ value: string } | null>(['settings', 'crm.persona'], () => sb.from('settings').select('value').eq('key', 'crm.persona').maybeSingle())
@@ -112,7 +124,7 @@ function PersonaField({ initial }: { initial: string }) {
 
   return (
     <>
-      <header className="flex h-[76px] shrink-0 items-center pl-10 text-[21px] font-medium tracking-[-0.03em]">Persona</header>
+      <header className="flex h-[76px] shrink-0 items-center pl-10 text-[21px] font-medium tracking-[-0.03em] max-lg:h-[60px] max-lg:gap-1 max-lg:pl-2 max-lg:text-[19px]"><BackToList />Persona</header>
       <textarea
         aria-label="Persona"
         value={text}

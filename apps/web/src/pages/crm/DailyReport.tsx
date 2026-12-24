@@ -6,6 +6,7 @@ import { can, useMe, useTeam } from '@/lib/auth'
 import { run, sb, useQ } from '@/lib/data'
 import { addDays, formatDay, todayIn, useDayClock, useDayReport } from '@/lib/days'
 import { renderReport, reportTagIds, untaggedChats, VARIABLES } from '@/lib/report'
+import { usePhone } from '@/lib/screen'
 import { toast } from '@/lib/toast'
 import type { DayChat } from '@/lib/types'
 import { copyText, cx } from '@/lib/util'
@@ -24,9 +25,9 @@ const SORTS: Record<Sort, { label: string; fn: (a: DayChat, b: DayChat) => numbe
 
 export function DayPicker({ day, onChange, max }: { day: string; onChange: (day: string) => void; max: string }) {
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center gap-1 max-lg:w-full">
       <Button variant="ghost" size="sm" icon={ChevronLeft} aria-label="Previous day" onClick={() => onChange(addDays(day, -1))} />
-      <Input type="date" value={day} max={max} onChange={(e) => e.target.value && onChange(e.target.value)} className="!h-9 !w-40" />
+      <Input type="date" value={day} max={max} onChange={(e) => e.target.value && onChange(e.target.value)} className="max-lg:min-w-0 max-lg:flex-1 lg:!h-9 lg:!w-40" />
       <Button variant="ghost" size="sm" icon={ChevronRight} aria-label="Next day" disabled={day >= max} onClick={() => onChange(addDays(day, 1))} />
       {day !== max && <Button variant="ghost" size="sm" onClick={() => onChange(max)}>Today</Button>}
     </div>
@@ -48,6 +49,8 @@ export default function DailyReport({ day, tz }: { day: string; tz: string }) {
   const { tags, groupOf, byId } = useTagBook()
   const template = useReportTemplate()
   const [onlyUntagged, setOnlyUntagged] = useState(false)
+  const phone = usePhone()
+  const list = useRef<HTMLDivElement>(null)
 
   const r = report.data
   const n = r ? dayNumbers(r) : null
@@ -70,7 +73,7 @@ export default function DailyReport({ day, tz }: { day: string; tz: string }) {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-4 2xl:grid-cols-6">
+      <div className="grid grid-cols-3 gap-4 max-lg:gap-2 2xl:grid-cols-6">
         <Stat label="Chats in" value={n.chats} />
         <Stat label="New topics" value={n.fresh} />
         <Stat label="Continued" value={n.continued} />
@@ -79,18 +82,20 @@ export default function DailyReport({ day, tz }: { day: string; tz: string }) {
         <Stat label="Messages in" value={n.messages} />
       </div>
 
-      <div className="grid grid-cols-[minmax(0,2fr)_minmax(300px,1fr)] items-start gap-4">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]">
+        {/* On a phone the report message comes first: copying it is the reason to be here. */}
+        <div ref={list} className="scroll-mt-3 max-lg:order-2">
         <Card>
-          <div className="space-y-3 px-5 pt-4 pb-3">
+          <div className="space-y-3 px-5 pt-4 pb-3 max-lg:px-4">
             <div className="flex items-center gap-2">
-              <h2 className="font-medium">Chats <span className="text-muted tabular-nums">{rows.length}</span></h2>
+              <h2 className="font-medium whitespace-nowrap">Chats <span className="text-muted tabular-nums">{rows.length}</span></h2>
               {onlyUntagged && (
-                <button onClick={() => setOnlyUntagged(false)} className="inline-flex h-7 items-center gap-1 rounded-full bg-warn/[0.13] pr-2 pl-2.5 text-[12px] text-warn">
+                <button onClick={() => setOnlyUntagged(false)} className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-warn/[0.13] pr-2 pl-2.5 text-[12px] whitespace-nowrap text-warn">
                   Untagged only <X size={12} />
                 </button>
               )}
               <span className="mr-auto" />
-              <Select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="!h-9 !w-40">
+              <Select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="max-lg:!w-[136px] lg:!h-9 lg:!w-40">
                 {(Object.keys(SORTS) as Sort[]).map((s) => <option key={s} value={s}>{SORTS[s].label}</option>)}
               </Select>
             </div>
@@ -105,31 +110,35 @@ export default function DailyReport({ day, tz }: { day: string; tz: string }) {
                   <button
                     key={c.conversation_id}
                     onClick={() => navigate(`/calendar/${day}?c=${c.conversation_id}`)}
-                    className="flex min-h-[60px] w-full items-center gap-3 px-5 py-2.5 text-left transition-colors hover:bg-ink/[0.03]"
+                    className="flex min-h-[60px] w-full items-center gap-3 px-5 py-2.5 text-left transition-colors hover:bg-ink/[0.03] max-lg:px-4 max-lg:py-3"
                   >
                     <Avatar name={contactName(c.contact)} size={32} />
-                    <div className="w-44 min-w-0 shrink-0">
-                      <div className="truncate font-medium">{contactName(c.contact)}</div>
-                      <div className="text-[12px] text-muted">
-                        {c.messages_in === 0 ? 'No message in' : c.new_topic ? <span className="text-info">New topic</span> : 'Continued'}
-                        {c.closed && ' · Closed'}
+                    <div className="contents max-lg:block max-lg:min-w-0 max-lg:flex-1">
+                      <div className="w-44 min-w-0 shrink-0 max-lg:w-auto">
+                        <div className="truncate font-medium">{contactName(c.contact)}</div>
+                        <div className="text-[12px] text-muted">
+                          {c.messages_in === 0 ? 'No message in' : c.new_topic ? <span className="text-info">New topic</span> : 'Continued'}
+                          {c.closed && ' · Closed'}
+                          {people.length > 0 && <span className="lg:hidden"> · {people.map((p) => p.name.split(' ')[0]).join(', ')}</span>}
+                        </div>
+                      </div>
+                      <div className="flex min-w-0 flex-1 flex-wrap gap-1 max-lg:mt-1.5 max-lg:empty:hidden">
+                        {own.map((t) => <TagPill key={t.id} tag={t} group={groupOf(t)} className="!h-[22px] !px-2 !text-[11.5px]" />)}
                       </div>
                     </div>
-                    <div className="flex min-w-0 flex-1 flex-wrap gap-1">
-                      {own.map((t) => <TagPill key={t.id} tag={t} group={groupOf(t)} className="!h-[22px] !px-2 !text-[11.5px]" />)}
-                    </div>
-                    <span className="w-28 shrink-0 truncate text-[12.5px] text-muted">{people.map((p) => p.name.split(' ')[0]).join(', ') || '—'}</span>
-                    <span className="w-14 shrink-0 text-right text-[12.5px] text-muted tabular-nums">{c.messages_in + c.messages_out}</span>
-                    <span className="w-12 shrink-0 text-right text-[12px] text-faint tabular-nums">{timeIn(c.last_at, tz)}</span>
+                    <span className="w-28 shrink-0 max-lg:hidden truncate text-[12.5px] text-muted">{people.map((p) => p.name.split(' ')[0]).join(', ') || '—'}</span>
+                    <span className="w-14 shrink-0 text-right max-lg:hidden text-[12.5px] text-muted tabular-nums">{c.messages_in + c.messages_out}</span>
+                    <span className="w-12 shrink-0 text-right text-[12px] text-faint tabular-nums max-lg:self-start max-lg:pt-0.5">{timeIn(c.last_at, tz)}</span>
                   </button>
                 )
               })}
             </div>
           )}
         </Card>
+        </div>
 
         <div className="space-y-4">
-          <ReportCard day={day} untagged={untagged.size} onShowUntagged={() => setOnlyUntagged(true)} />
+          <ReportCard day={day} untagged={untagged.size} onShowUntagged={() => { setOnlyUntagged(true); if (phone) list.current?.scrollIntoView({ behavior: 'smooth' }) }} />
           <Card className="px-5 py-4">
             <h2 className="mb-3 font-medium">Tags</h2>
             {!tagCounts.length ? <div className="text-muted">No tagged chats this day</div> : (
@@ -205,7 +214,7 @@ function ReportCard({ day, untagged, onShowUntagged }: { day: string; untagged: 
   const sample = report.data ? renderReport(VARIABLES.map((v) => `{{${v.name}}}`).join('\n'), report.data, book).text.split('\n') : []
 
   return (
-    <Card className="px-5 py-4">
+    <Card className="px-5 py-4 max-lg:px-4">
       <div className="mb-3 flex items-center gap-2">
         <h2 className="mr-auto font-medium">Report</h2>
         {!editing && can.crm(me.role) && <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setDraft(template)}>Edit</Button>}
@@ -289,7 +298,7 @@ function Chip({ code, hint, onClick, children }: { code: string; hint?: string; 
       title={`{{${code}}}${hint ? ` — ${hint}` : ''}`}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] text-muted transition-colors hover:border-line-strong hover:text-fg"
+      className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] text-muted transition-colors hover:border-line-strong hover:text-fg max-lg:h-9 max-lg:px-3.5"
     >
       {children}
     </button>

@@ -37,14 +37,14 @@ export function DayFilterBar({ filters: f }: { filters: ReturnType<typeof useDay
   const { team } = useTeam()
   const { tags, groupOf } = useTagBook()
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2 max-lg:[&>div]:w-full max-lg:[&>div>button]:flex-1">
       <Segmented value={f.state} onChange={f.setState} options={STATES} />
-      <Select aria-label="Teammate" value={f.agent} onChange={(e) => f.setAgent(e.target.value)} className="!h-9 !w-40">
+      <Select aria-label="Teammate" value={f.agent} onChange={(e) => f.setAgent(e.target.value)} className="max-lg:!w-auto max-lg:min-w-0 max-lg:flex-1 lg:!h-9 lg:!w-40">
         <option value="">Everyone</option>
         <option value="none">Not handled</option>
         {team.filter((p) => p.role !== 'creator').map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </Select>
-      <Select aria-label="Tag" value={f.tag} onChange={(e) => f.setTag(e.target.value)} className="!h-9 !w-40">
+      <Select aria-label="Tag" value={f.tag} onChange={(e) => f.setTag(e.target.value)} className="max-lg:!w-auto max-lg:min-w-0 max-lg:flex-1 lg:!h-9 lg:!w-40">
         <option value="">All tags</option>
         {tags.map((t) => <option key={t.id} value={t.id}>{groupOf(t) ? `${groupOf(t)!.name} · ${t.name}` : t.name}</option>)}
       </Select>

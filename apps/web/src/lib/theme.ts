@@ -7,6 +7,8 @@ const current = () => (document.documentElement.dataset.theme === 'light' ? 'lig
 
 export function setTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme
+  // The phone's own bar around the page follows along.
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#ffffff' : '#0e0e0f')
   try {
     localStorage.setItem('theme', theme)
   } catch {

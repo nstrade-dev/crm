@@ -42,8 +42,8 @@ test('nobody can read secrets from the dashboard, not even the owner', async () 
 
 test('only admins can save secrets', async () => {
   await assert.rejects(as(pg, agent, () => rows(pg, `select set_secret('bot:x', 'stolen')`)), /Admins only/);
-  await as(pg, admin, () => rows(pg, `select set_secret('meta.capi_token', 'abc')`));
-  assert.equal((await rows(pg, `select value from secrets where key = 'meta.capi_token'`))[0].value, 'abc');
+  await as(pg, admin, () => rows(pg, `select set_secret('bot:y', 'abc')`));
+  assert.equal((await rows(pg, `select value from secrets where key = 'bot:y'`))[0].value, 'abc');
 });
 
 test('people cannot promote or approve themselves', async () => {
@@ -71,10 +71,42 @@ test('agents work the CRM; content creators do not see it', async () => {
 
 test('only admins change bots and settings', async () => {
   await assert.rejects(as(pg, agent, () => rows(pg, `insert into bots (name) values ('X')`)), /row-level security/);
-  await as(pg, agent, () => rows(pg, `update settings set value = '"hacked"' where key = 'tracking.business_username'`));
-  assert.notEqual((await rows(pg, `select value from settings where key = 'tracking.business_username'`))[0].value, 'hacked');
-  await as(pg, admin, () => rows(pg, `update settings set value = '"shop"' where key = 'tracking.business_username'`));
-  assert.equal((await rows(pg, `select value from settings where key = 'tracking.business_username'`))[0].value, 'shop');
+  const persona = async () => (await rows(pg, `select value from settings where key = 'crm.persona'`))[0]?.value;
+  await pg.query(`insert into settings (key, value) values ('crm.persona', '"calm"') on conflict (key) do update set value = excluded.value`);
+  await as(pg, agent, () => rows(pg, `update settings set value = '"hacked"' where key = 'crm.persona'`));
+  assert.equal(await persona(), 'calm');
+  await as(pg, admin, () => rows(pg, `insert into settings (key, value) values ('crm.persona', '"warm"') on conflict (key) do update set value = excluded.value`));
+  assert.equal(await persona(), 'warm');
+});
+
+test('tracking is view-only for admins and agents; only the owner changes it', async () => {
+  const [link] = await as(pg, owner, () => rows(pg, `insert into links (slug, name, target, message) values ('ig', 'Instagram', 'business', 'Hi') returning id`));
+  await as(pg, owner, () => rows(pg, `insert into source_codes (code) values ('ig')`));
+  const username = async () => (await rows(pg, `select value from settings where key = 'tracking.business_username'`))[0]?.value;
+  const setUsername = (name: string) =>
+    rows(pg, `insert into settings (key, value) values ('tracking.business_username', $1) on conflict (key) do update set value = excluded.value`, [JSON.stringify(name)]);
+  await as(pg, owner, () => setUsername('shop'));
+
+  for (const who of [admin, agent]) {
+    assert.equal(await count(who, 'links'), 1, 'they see the links');
+    assert.equal(await count(who, 'source_codes'), 1);
+    await assert.rejects(as(pg, who, () => rows(pg, `insert into links (slug, name, target, message) values ('x', 'X', 'business', 'Hi')`)), /row-level security/);
+    await assert.rejects(as(pg, who, () => rows(pg, `insert into source_codes (code) values ('x')`)), /row-level security/);
+    await assert.rejects(as(pg, who, () => setUsername('stolen')), /row-level security/);
+    await assert.rejects(as(pg, who, () => rows(pg, `select set_secret('meta.capi_token', 'x')`)), /Admins only|Only the owner/);
+    await as(pg, who, () => rows(pg, `update links set name = 'changed'`));
+    await as(pg, who, () => rows(pg, `delete from links`));
+    await as(pg, who, () => rows(pg, `delete from source_codes`));
+    await as(pg, who, () => rows(pg, `delete from settings where key = 'tracking.business_username'`));
+  }
+  assert.deepEqual(await rows(pg, `select name from links`), [{ name: 'Instagram' }]);
+  assert.equal((await rows(pg, `select 1 from source_codes`)).length, 1);
+  assert.equal(await username(), 'shop');
+  assert.equal(await count(creator, 'links'), 0, 'creators still see nothing of it');
+
+  await as(pg, owner, () => rows(pg, `update links set name = 'IG bio' where id = $1`, [link.id]));
+  await as(pg, owner, () => rows(pg, `select set_secret('meta.capi_token', 'abc')`));
+  assert.equal((await rows(pg, `select name from links`))[0].name, 'IG bio');
 });
 
 test('visitors who are not signed in get nothing', async () => {

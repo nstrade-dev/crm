@@ -2,6 +2,11 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource/instrument-serif/400-italic.css";
 
+/* Fingers, no mouse: `touch:opacity-100` shows what is otherwise revealed by hovering. */
+@custom-variant touch (@media (hover: none));
+/* The phone's keyboard is open (set in lib/screen.ts). */
+@custom-variant keyboard (:root[data-keyboard] &);
+
 @theme {
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Instrument Serif", ui-serif, Georgia, serif;
@@ -89,12 +94,22 @@
   --color-tag-pink: #bb3f7f;
 }
 
+:root { --app-h: 100dvh; }
+
 @layer base {
   html, body, #root { height: 100%; }
   /* The app is a fixed frame; only the panels inside it scroll. */
   html, body { overflow: hidden; }
-  /* Overall size of the interface. 1 is the original size. */
-  body { zoom: 0.9; }
+  /* Overall size of the interface on computers. 1 is the original size. Phones and tablets show the original size. */
+  @media (width >= 64rem) { body { zoom: 0.9; } }
+  @media (width < 64rem) {
+    /* The part of the screen you can see: shorter while the keyboard is open (lib/screen.ts). */
+    html, body { height: var(--app-h); overscroll-behavior: none; }
+    html { -webkit-text-size-adjust: 100%; }
+    body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+    /* iPhones zoom the whole page when a field with smaller text is tapped. */
+    input, textarea, select { font-size: 16px !important; }
+  }
   body {
     background: var(--color-base);
     color: var(--color-fg);
@@ -134,6 +149,13 @@
 @keyframes rise { from { opacity: 0; transform: translateY(6px) scale(0.99); } to { opacity: 1; transform: none; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes slide { from { transform: translateX(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@utility animate-up { animation: up 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
 @utility animate-rise { animation: rise 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); }
 @utility animate-fade { animation: fade 0.15s ease-out; }
 @utility animate-slide { animation: slide 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+/* Rows that scroll sideways on a phone, without a scrollbar under them. */
+@utility no-scrollbar { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
+/* Room for the home bar of phones without a button, but never less than the given spacing. */
+@utility pb-safe-* { padding-bottom: max(--spacing(--value(number)), env(safe-area-inset-bottom)); }

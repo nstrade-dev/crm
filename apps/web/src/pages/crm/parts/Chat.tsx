@@ -1,13 +1,14 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { ArrowUp, Check, CircleCheck, File as FileIcon, PanelRight, Paperclip, RotateCcw, Sparkles, UserRound, X, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, ArrowUp, Check, CircleCheck, Copy, Ellipsis, File as FileIcon, Hand, PanelRight, Paperclip, RotateCcw, Sparkles, UserRound, X, type LucideIcon } from 'lucide-react'
 import { keepPreviousData } from '@tanstack/react-query'
 import { useMe, useTeam } from '@/lib/auth'
 import { run, runJob, sb, unwrap, useQ } from '@/lib/data'
 import { dayOf, formatDay, useDayClock } from '@/lib/days'
 import type { Live } from '@/lib/live'
+import { useBack, useLongPress, usePhone, useTouch } from '@/lib/screen'
 import { toast } from '@/lib/toast'
 import type { AiMode, ChatMark, Conversation, Media, Message, Template } from '@/lib/types'
-import { cx, fullTime } from '@/lib/util'
+import { copyText, cx, fullTime } from '@/lib/util'
 import { Avatar, Button, ContextMenu, Menu, MenuDivider, MenuItem, MenuLabel, Spinner } from '@/ui'
 import { contactName } from './shared'
 import { ResolveDialog, TopicLine, type TopicInfo } from './resolve'
@@ -70,6 +71,7 @@ function Header({ conversation: c, details, onToggleDetails, lastMessage, marks 
   const botMode = c.bot?.ai_mode ?? 'off'
   const closed = c.status === 'closed'
   const [resolving, setResolving] = useState(false)
+  const back = useBack('/inbox')
 
   /**
    * Resolving marks the latest message, so reports know exactly where the topic ended; the team names the topic first.
@@ -86,40 +88,67 @@ function Header({ conversation: c, details, onToggleDetails, lastMessage, marks 
     setResolving(true)
   }
 
+  const assignee = byId(c.assignee_id)?.name.split(' ')[0] ?? 'Unassigned'
+  const assignTo = (close: () => void) => (
+    <>
+      <MenuItem active={!c.assignee_id} onClick={() => { update({ assignee_id: null }); close() }}>Unassigned</MenuItem>
+      {team.filter((p) => p.active && p.role !== 'creator').map((p) => (
+        <MenuItem key={p.id} active={p.id === c.assignee_id} onClick={() => { update({ assignee_id: p.id }); close() }}>
+          <Avatar name={p.name} size={22} />
+          {p.name}
+        </MenuItem>
+      ))}
+    </>
+  )
+  const aiModes = (close: () => void) => (
+    <>
+      <MenuItem active={c.ai_mode === null} onClick={() => { update({ ai_mode: null }); close() }}>
+        Bot default <span className="text-muted">{AI_LABEL[botMode]}</span>
+      </MenuItem>
+      {(Object.keys(AI_LABEL) as AiMode[]).map((m) => (
+        <MenuItem key={m} active={c.ai_mode === m} onClick={() => { update({ ai_mode: m }); close() }}>{AI_LABEL[m]}</MenuItem>
+      ))}
+    </>
+  )
+  const resolve = <Button icon={closed ? undefined : Check} onClick={toggleClosed}>{closed ? 'Reopen' : 'Resolve'}</Button>
+  const dialog = resolving && lastMessage && <ResolveDialog conversationId={c.id} messageId={lastMessage.id} onClose={() => setResolving(false)} />
+
+  // On a phone: back, the customer (tap for details), Resolve, and the rest behind one button.
+  if (usePhone()) {
+    return (
+      <header className="flex h-[60px] shrink-0 items-center gap-1 border-b border-line px-2">
+        <Button variant="ghost" icon={ArrowLeft} aria-label="Back" onClick={back} />
+        <button onClick={onToggleDetails} aria-label={`About ${contactName(c.contact)}`} className="min-w-0 flex-1 rounded-xl px-1.5 py-1 text-left active:bg-ink/[0.05]">
+          <span className="block truncate text-[16px] leading-tight font-medium tracking-[-0.02em]">{contactName(c.contact)}</span>
+          <span className="block truncate text-[12.5px] text-muted">{assignee} · AI {AI_LABEL[c.ai_mode ?? botMode].toLowerCase()}</span>
+        </button>
+        {resolve}
+        <Menu trigger={<Button variant="ghost" icon={Ellipsis} aria-label="More" />}>
+          {(close) => (
+            <>
+              <MenuItem icon={UserRound} onClick={() => { close(); onToggleDetails() }}>Customer details</MenuItem>
+              <MenuDivider />
+              <MenuLabel>Assigned to</MenuLabel>
+              {assignTo(close)}
+              <MenuDivider />
+              <MenuLabel>AI replies</MenuLabel>
+              {aiModes(close)}
+            </>
+          )}
+        </Menu>
+        {dialog}
+      </header>
+    )
+  }
+
   return (
     <header className="flex h-[76px] shrink-0 items-center gap-2 border-b border-line pr-4 pl-6">
       <span className="min-w-0 flex-1 truncate text-[16px] font-medium tracking-[-0.02em]">{contactName(c.contact)}</span>
-
-      <Menu trigger={<Button variant="ghost" icon={UserRound}>{byId(c.assignee_id)?.name.split(' ')[0] ?? 'Unassigned'}</Button>}>
-        {(close) => (
-          <>
-            <MenuItem active={!c.assignee_id} onClick={() => { update({ assignee_id: null }); close() }}>Unassigned</MenuItem>
-            {team.filter((p) => p.active && p.role !== 'creator').map((p) => (
-              <MenuItem key={p.id} active={p.id === c.assignee_id} onClick={() => { update({ assignee_id: p.id }); close() }}>
-                <Avatar name={p.name} size={22} />
-                {p.name}
-              </MenuItem>
-            ))}
-          </>
-        )}
-      </Menu>
-
-      <Menu trigger={<Button variant="ghost" icon={Sparkles}>{AI_LABEL[c.ai_mode ?? botMode]}</Button>}>
-        {(close) => (
-          <>
-            <MenuItem active={c.ai_mode === null} onClick={() => { update({ ai_mode: null }); close() }}>
-              Bot default <span className="text-muted">{AI_LABEL[botMode]}</span>
-            </MenuItem>
-            {(Object.keys(AI_LABEL) as AiMode[]).map((m) => (
-              <MenuItem key={m} active={c.ai_mode === m} onClick={() => { update({ ai_mode: m }); close() }}>{AI_LABEL[m]}</MenuItem>
-            ))}
-          </>
-        )}
-      </Menu>
-
-      <Button icon={closed ? undefined : Check} onClick={toggleClosed}>{closed ? 'Reopen' : 'Resolve'}</Button>
+      <Menu trigger={<Button variant="ghost" icon={UserRound}>{assignee}</Button>}>{assignTo}</Menu>
+      <Menu trigger={<Button variant="ghost" icon={Sparkles}>{AI_LABEL[c.ai_mode ?? botMode]}</Button>}>{aiModes}</Menu>
+      {resolve}
       <Button variant="ghost" icon={PanelRight} aria-label="Details" aria-pressed={details} onClick={onToggleDetails} className={cx(details && '!text-fg')} />
-      {resolving && lastMessage && <ResolveDialog conversationId={c.id} messageId={lastMessage.id} onClose={() => setResolving(false)} />}
+      {dialog}
     </header>
   )
 }
@@ -140,14 +169,14 @@ function TagBar({ marks, messages, onJump }: { marks: ChatMark[]; messages: Mess
   const list = tagged.map((k) => ({ mark: k, tag: tagById(k.tag_id ?? '')!, at: at(k.message_id) })).sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''))
 
   return (
-    <div className="flex h-10 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-line px-6 [scrollbar-width:none]">
+    <div className="no-scrollbar flex h-10 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-line px-6 max-lg:h-12 max-lg:px-3">
       {list.map(({ mark: k, tag, at }) => (
         <button
           key={k.id}
           disabled={!at}
           onClick={() => at && onJump(k.message_id, at)}
           title={at ? `Go to the message · ${fullTime(at)}` : undefined}
-          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] whitespace-nowrap text-muted transition-colors hover:border-line-strong hover:text-fg disabled:opacity-50"
+          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] whitespace-nowrap max-lg:h-8.5 max-lg:px-3 text-muted transition-colors hover:border-line-strong hover:text-fg disabled:opacity-50"
         >
           <Swatch tone={tag.color} />
           <span className="text-fg">{tag.name}</span>
@@ -166,7 +195,9 @@ export function useMarks(conversationId: string): ChatMark[] {
   }).data ?? []
 }
 
-/** The messages of a chat. Right-click a message to mark it, unless `readOnly`. */
+const HELD_KEY = 'held-a-message'
+
+/** The messages of a chat. Right-click a message (or hold a finger on it) to mark it, unless `readOnly`. */
 export function Thread({ conversationId, messages, marks = [], earlier, readOnly, focus, onFocused }: {
   conversationId: string; messages: Message[]; marks?: ChatMark[]; earlier?: { loading: boolean; load: () => void }; readOnly?: boolean
   /** A message to scroll to and highlight briefly, once it is loaded. */
@@ -187,6 +218,26 @@ export function Thread({ conversationId, messages, marks = [], earlier, readOnly
   useLayoutEffect(() => {
     box.current?.scrollTo({ top: box.current.scrollHeight })
   }, [last])
+
+  // When the thread gets shorter (the phone's keyboard opens, a reply grows), stay at the newest message.
+  const atEnd = useRef(true)
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const observer = new ResizeObserver(() => { if (atEnd.current) el.scrollTop = el.scrollHeight })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  // Holding a message is invisible, so a phone says it once, until someone has done it.
+  const touch = useTouch()
+  const [hint, setHint] = useState(() => !localStorage.getItem(HELD_KEY))
+  function openMenu(x: number, y: number, message: Message) {
+    setMenu({ x, y, message })
+    if (!touch || !hint) return
+    setHint(false)
+    localStorage.setItem(HELD_KEY, '1')
+  }
 
   // Older messages appear above: keep the ones being read exactly where they were.
   useLayoutEffect(() => {
@@ -218,7 +269,11 @@ export function Thread({ conversationId, messages, marks = [], earlier, readOnly
   }
 
   return (
-    <div ref={box} className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-6 py-5">
+    <div
+      ref={box}
+      onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40 }}
+      className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-6 py-5 max-lg:px-3 max-lg:py-3"
+    >
       {earlier && (
         <div className="flex justify-center pb-2">
           <Button size="sm" variant="ghost" busy={earlier.loading} onClick={loadEarlier}>Load earlier messages</Button>
@@ -245,7 +300,7 @@ export function Thread({ conversationId, messages, marks = [], earlier, readOnly
                   tagMarks={own.filter((k) => k.kind === 'tag')}
                   marked={Boolean(menu && menu.message.id === m.id)}
                   flash={flash === m.id}
-                  onContextMenu={readOnly ? undefined : (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, message: m }) }}
+                  onMenu={readOnly ? undefined : (x, y) => openMenu(x, y, m)}
                 />
               )}
             {own.filter((k) => k.kind === 'close').map((k) => (
@@ -254,6 +309,9 @@ export function Thread({ conversationId, messages, marks = [], earlier, readOnly
           </Fragment>
         )
       })}
+      {touch && hint && !readOnly && messages.length > 0 && (
+        <div className="flex items-center justify-center gap-1.5 pt-3 text-[12.5px] text-faint"><Hand size={13} /> Hold a message to tag or resolve it</div>
+      )}
       {menu && <MarkMenu x={menu.x} y={menu.y} conversationId={conversationId} message={menu.message} marks={marks} onClose={closeMenu} onResolve={(messageId) => setResolving({ messageId })} />}
       {resolving && <ResolveDialog conversationId={conversationId} messageId={resolving.messageId} mark={resolving.mark} onClose={() => setResolving(null)} />}
     </div>
@@ -300,11 +358,12 @@ function Divider({ icon: Icon, mark, children }: { icon: LucideIcon; mark: ChatM
   )
 }
 
-/** Right-click on a message: end the topic here, start a new one here, or mark a stage (NDA, Interest …) or a "by message" tag (New Leads). */
+/** Right-click on a message (or hold it): end the topic here, start a new one here, or mark a stage (NDA, Interest …) or a "by message" tag (New Leads). */
 function MarkMenu({ x, y, conversationId, message, marks, onClose, onResolve }: {
   x: number; y: number; conversationId: string; message: Message; marks: ChatMark[]; onClose: () => void; onResolve: (messageId: string) => void
 }) {
   const { tags, groups } = useTagBook()
+  const phone = usePhone()
   const stageGroups = groups.filter((g) => g.on_messages)
   const plainByMessage = tags.filter((t) => !t.group_id && t.on_messages)
   const sections = [
@@ -325,6 +384,8 @@ function MarkMenu({ x, y, conversationId, message, marks, onClose, onResolve }: 
 
   return (
     <ContextMenu x={x} y={y} onClose={onClose}>
+      {/* Holding a message opens this menu instead of selecting its text, so copying is offered here. */}
+      {phone && message.text && <MenuItem icon={Copy} onClick={() => { onClose(); copyText(message.text).then(() => toast('Copied', 'ok')) }}>Copy text</MenuItem>}
       <MenuItem icon={CircleCheck} onClick={() => toggle('close')}>Resolve here{check(existing('close'))}</MenuItem>
       <MenuItem icon={RotateCcw} onClick={() => toggle('reopen')}>Reopen here{check(existing('reopen'))}</MenuItem>
       {sections.map(({ id, name, own }) => {
@@ -345,9 +406,10 @@ function MarkMenu({ x, y, conversationId, message, marks, onClose, onResolve }: 
   )
 }
 
-function Bubble({ message: m, author, tagMarks = [], marked, flash, onContextMenu }: {
-  message: Message; author?: string; tagMarks?: ChatMark[]; marked?: boolean; flash?: boolean; onContextMenu?: (e: MouseEvent) => void
+function Bubble({ message: m, author, tagMarks = [], marked, flash, onMenu }: {
+  message: Message; author?: string; tagMarks?: ChatMark[]; marked?: boolean; flash?: boolean; onMenu?: (x: number, y: number) => void
 }) {
+  const hold = useLongPress(onMenu && (() => onMenu(0, 0)))
   const { byId: tagById, groupOf } = useTagBook()
   const { byId } = useTeam()
   const out = m.direction === 'out'
@@ -358,9 +420,11 @@ function Bubble({ message: m, author, tagMarks = [], marked, flash, onContextMen
     <div data-message={m.id} className={cx('flex flex-col', out ? 'items-end' : 'items-start')}>
       <div
         title={[author, fullTime(m.created_at)].filter(Boolean).join(' · ')}
-        onContextMenu={onContextMenu}
+        onContextMenu={onMenu && ((e: MouseEvent) => { e.preventDefault(); onMenu(e.clientX, e.clientY) })}
+        {...hold}
         className={cx(
-          'max-w-[min(560px,78%)] rounded-[20px] px-4 py-2.5 leading-relaxed break-words whitespace-pre-wrap transition-shadow',
+          'max-w-[min(560px,78%)] rounded-[20px] px-4 py-2.5 leading-relaxed break-words whitespace-pre-wrap transition-shadow max-lg:max-w-[84%] max-lg:px-3.5 max-lg:py-2 max-lg:text-[15px]',
+          onMenu && 'touch:select-none touch:[-webkit-touch-callout:none]',
           out ? 'rounded-br-md bg-ink/[0.13]' : 'rounded-bl-md bg-ink/[0.07]',
           m.status === 'pending' && 'opacity-60',
           marked && 'ring-1 ring-line-strong',
@@ -438,6 +502,7 @@ function Composer({ conversation: c }: { conversation: Conversation }) {
   const [pick, setPick] = useState(0)
   const [uploading, setUploading] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
+  const touch = useTouch()
   const area = useRef<HTMLTextAreaElement>(null)
   const file = useRef<HTMLInputElement>(null)
 
@@ -501,7 +566,8 @@ function Composer({ conversation: c }: { conversation: Conversation }) {
         return fill(fromTemplate(matches[Math.min(pick, matches.length - 1)]))
       }
     }
-    if (e.key === 'Enter' && !e.shiftKey) {
+    // On a phone, Enter starts a new line, like in Telegram; the arrow sends.
+    if (e.key === 'Enter' && !e.shiftKey && !touch) {
       e.preventDefault()
       send()
     }
@@ -509,15 +575,15 @@ function Composer({ conversation: c }: { conversation: Conversation }) {
 
 
   return (
-    <div className="relative shrink-0 px-6 pb-5">
+    <div className="relative shrink-0 px-6 pb-5 max-lg:px-2 max-lg:pt-1 max-lg:pb-safe-2">
       {matches.length > 0 && (
-        <div className="animate-rise absolute right-6 bottom-full left-6 mb-2 max-h-64 overflow-y-auto rounded-2xl border border-line-strong bg-overlay p-1.5 shadow-2xl">
+        <div className="animate-rise absolute right-6 bottom-full left-6 mb-2 max-h-64 max-lg:inset-x-2 overflow-y-auto rounded-2xl border border-line-strong bg-overlay p-1.5 shadow-2xl">
           {matches.map((t, i) => (
             <button
               key={t.id}
               onMouseEnter={() => setPick(i)}
               onClick={() => fill(fromTemplate(t))}
-              className={cx('flex h-10 w-full items-center gap-3 rounded-xl px-3 text-left', i === Math.min(pick, matches.length - 1) && 'bg-ink/[0.07]')}
+              className={cx('flex h-10 w-full items-center gap-3 rounded-xl px-3 text-left max-lg:h-12', i === Math.min(pick, matches.length - 1) && 'bg-ink/[0.07]')}
             >
               <span className="shrink-0 font-medium">/{t.shortcut}</span>
               <span className="truncate text-muted">{t.body}</span>
@@ -529,7 +595,7 @@ function Composer({ conversation: c }: { conversation: Conversation }) {
       {c.ai_draft && (
         <div className="mb-2 flex items-start gap-3 rounded-2xl border border-line bg-ink/[0.03] py-3 pr-2.5 pl-4">
           <Sparkles size={15} strokeWidth={1.6} className="mt-1 shrink-0 text-muted" />
-          <div className="min-w-0 flex-1 leading-relaxed whitespace-pre-wrap">{c.ai_draft}</div>
+          <div className="max-h-40 min-w-0 flex-1 overflow-y-auto leading-relaxed whitespace-pre-wrap">{c.ai_draft}</div>
           <Button size="sm" onClick={() => fill(c.ai_draft!)}>Use</Button>
           <Button size="sm" variant="ghost" icon={X} aria-label="Dismiss" onClick={() => run(sb.from('conversations').update({ ai_draft: null }).eq('id', c.id))} />
         </div>
@@ -541,15 +607,15 @@ function Composer({ conversation: c }: { conversation: Conversation }) {
         <textarea
           ref={area}
           rows={1}
-          autoFocus
+          autoFocus={!touch}
           value={text}
           onChange={(e) => { setText(e.target.value); setPick(0) }}
           onKeyDown={onKeyDown}
           placeholder="Message"
-          className="min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] leading-relaxed"
+          className="min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] leading-relaxed max-lg:min-h-10"
         />
         <Button variant="ghost" icon={Sparkles} busy={suggesting} aria-label="Suggest a reply" title="Suggest a reply" onClick={suggest} />
-        <Button variant="primary" icon={ArrowUp} aria-label="Send" disabled={!text.trim()} onClick={() => send()} />
+        <Button variant="primary" icon={ArrowUp} aria-label="Send" disabled={!text.trim()} onMouseDown={(e) => e.preventDefault()} onClick={() => send()} />
       </div>
     </div>
   )

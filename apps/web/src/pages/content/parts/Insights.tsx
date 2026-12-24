@@ -42,7 +42,7 @@ export function Insights({ project }: { project?: Project }) {
   }
 
   return (
-    <div className="grid grid-cols-[minmax(0,5fr)_minmax(0,6fr)] items-start gap-8">
+    <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       <section>
         <Heading action={<Button size="sm" icon={Plus} onClick={() => setEditing('new')}>New</Button>}>Analyses</Heading>
         <Card>

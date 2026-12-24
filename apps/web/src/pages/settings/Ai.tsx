@@ -85,14 +85,14 @@ function RouteRow({ route, backendLabel, defaultModel }: { route: AiRoute; backe
   }
 
   return (
-    <Row>
-      <span className="w-40 shrink-0 font-medium">{route.label}</span>
-      <Select aria-label="Backend" value={route.backend} onChange={(e) => save({ backend: e.target.value as Backend, model: defaultModel(e.target.value as Backend) })} className="!h-9 !w-52 shrink-0">
+    <Row className="max-lg:flex-wrap max-lg:gap-2 max-lg:py-3.5">
+      <span className="w-40 shrink-0 font-medium max-lg:w-full">{route.label}</span>
+      <Select aria-label="Backend" value={route.backend} onChange={(e) => save({ backend: e.target.value as Backend, model: defaultModel(e.target.value as Backend) })} className="max-lg:!w-full lg:!h-9 lg:!w-52 lg:shrink-0">
         {BACKEND_KEYS.map((b) => <option key={b} value={b}>{backendLabel(b)}</option>)}
       </Select>
-      <AutoInput aria-label="Model" placeholder="Model" list={`models-${route.backend}`} value={route.model} onSave={(model) => save({ model: model.trim() })} className="!h-9 min-w-0 flex-1" />
+      <AutoInput aria-label="Model" placeholder="Model" list={`models-${route.backend}`} value={route.model} onSave={(model) => save({ model: model.trim() })} className="min-w-0 flex-1 lg:!h-9" />
       <Button size="sm" busy={test?.state === 'busy'} onClick={runTest}>Test</Button>
-      <span title={test?.text} className={cx('w-24 shrink-0 truncate text-[12.5px] tabular-nums', test?.state === 'bad' ? 'text-bad' : 'text-ok')}>{test?.text}</span>
+      <span title={test?.text} className={cx('w-24 shrink-0 truncate text-[12.5px] tabular-nums max-lg:w-full max-lg:whitespace-normal max-lg:empty:hidden', test?.state === 'bad' ? 'text-bad' : 'text-ok')}>{test?.text}</span>
     </Row>
   )
 }
@@ -110,7 +110,7 @@ function KeyRow({ set }: { set: boolean }) {
 
   return (
     <Row>
-      <span className="flex w-40 shrink-0 items-center gap-2.5 font-medium">OpenRouter<Dot tone={set ? 'green' : 'gray'} /></span>
+      <span className="flex w-40 shrink-0 items-center gap-2.5 font-medium max-lg:w-auto">OpenRouter<Dot tone={set ? 'green' : 'gray'} /></span>
       <Input type="password" autoComplete="off" aria-label="OpenRouter API key" placeholder={set ? '••••••••••••••••' : 'API key'} value={value} onChange={(e) => setValue(e.target.value)} className="!h-9 min-w-0 flex-1" />
       <Button size="sm" busy={busy} disabled={!value.trim()} onClick={save}>Save</Button>
     </Row>

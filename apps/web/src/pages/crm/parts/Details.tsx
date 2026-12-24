@@ -8,10 +8,15 @@ import { Avatar, Button, Input, Pill } from '@/ui'
 import { contactName, FolderSelect, Notes, onEnter, Section, TagEditor } from './shared'
 import { TICKET_STATUS } from './tickets'
 
-/** Everything the team knows about the customer, beside the chat. */
+/** The details as a column beside the chat, on screens with room for it. */
+export function DetailsPanel(props: { conversation: Conversation; contact: Contact }) {
+  return <aside className="w-[320px] shrink-0 overflow-y-auto border-l border-line px-5 py-6"><Details {...props} /></aside>
+}
+
+/** Everything the team knows about the customer. */
 export function Details({ conversation, contact }: { conversation: Conversation; contact: Contact }) {
   return (
-    <aside className="w-[320px] shrink-0 space-y-6 overflow-y-auto border-l border-line px-5 py-6">
+    <div className="space-y-6">
       <div className="flex items-center gap-3">
         <Avatar name={contactName(contact)} size={44} />
         <div className="min-w-0">
@@ -26,7 +31,7 @@ export function Details({ conversation, contact }: { conversation: Conversation;
       <FollowUps conversationId={conversation.id} />
       <ContactTickets contactId={contact.id} conversationId={conversation.id} />
       <Section title="Notes"><Notes contactId={contact.id} /></Section>
-    </aside>
+    </div>
   )
 }
 

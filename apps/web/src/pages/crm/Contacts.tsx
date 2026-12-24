@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { MessageCircle, Plus, Trash2 } from 'lucide-react'
+import { Ellipsis, FolderOpen, MessageCircle, Plus, Tag as TagIcon, Trash2 } from 'lucide-react'
 import { run, sb, useQ } from '@/lib/data'
 import { toast } from '@/lib/toast'
 import type { Contact, Folder } from '@/lib/types'
 import { ago, cx } from '@/lib/util'
-import { Avatar, Button, Card, Confirm, Empty, Field, Input, Modal, Page, Row, Rows, Select, Sheet, Spinner, Toggle } from '@/ui'
+import { Avatar, Button, Card, Confirm, Empty, Field, Input, Menu, MenuItem, Modal, Page, Row, Rows, Select, Sheet, Spinner, Toggle } from '@/ui'
 import { CONTACT_TABLES, contactName, FolderSelect, latestConversationId, Notes, onEnter, safeTerm, Section, TagEditor, useFolders } from './parts/shared'
 import { TagPill, TagsSheet, useTagBook } from './parts/tags'
 
@@ -35,23 +35,37 @@ export default function Contacts() {
   return (
     <Page
       title="Contacts"
-      actions={
-        <>
-          <Input placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} className="!h-9 !w-52" />
+      filters={
+        <div className="flex items-center gap-2 max-lg:w-full max-lg:flex-wrap">
+          <Input placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} className="lg:!h-9 lg:!w-52" />
           {folders.length > 0 && (
-            <Select aria-label="Folder" value={folder} onChange={(e) => setFolder(e.target.value)} className="!h-9 !w-40">
+            <Select aria-label="Folder" value={folder} onChange={(e) => setFolder(e.target.value)} className="max-lg:!w-auto max-lg:min-w-0 max-lg:flex-1 lg:!h-9 lg:!w-40">
               <option value="">All folders</option>
               {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
             </Select>
           )}
           {tags.length > 0 && (
-            <Select aria-label="Tag" value={tag} onChange={(e) => setTag(e.target.value)} className="!h-9 !w-36">
+            <Select aria-label="Tag" value={tag} onChange={(e) => setTag(e.target.value)} className="max-lg:!w-auto max-lg:min-w-0 max-lg:flex-1 lg:!h-9 lg:!w-36">
               <option value="">All tags</option>
               {tags.map((t) => <option key={t.id} value={t.id}>{groupOf(t) ? `${groupOf(t)!.name} · ${t.name}` : t.name}</option>)}
             </Select>
           )}
-          <Button onClick={() => setManaging('folders')}>Folders</Button>
-          <Button onClick={() => setManaging('tags')}>Tags</Button>
+        </div>
+      }
+      actions={
+        <>
+          <Button className="max-lg:hidden" onClick={() => setManaging('folders')}>Folders</Button>
+          <Button className="max-lg:hidden" onClick={() => setManaging('tags')}>Tags</Button>
+          <span className="lg:hidden">
+            <Menu trigger={<Button variant="ghost" icon={Ellipsis} aria-label="More" />}>
+              {(close) => (
+                <>
+                  <MenuItem icon={FolderOpen} onClick={() => { close(); setManaging('folders') }}>Manage folders</MenuItem>
+                  <MenuItem icon={TagIcon} onClick={() => { close(); setManaging('tags') }}>Manage tags</MenuItem>
+                </>
+              )}
+            </Menu>
+          </span>
         </>
       }
     >
@@ -61,15 +75,17 @@ export default function Contacts() {
             {contacts.data.map((c) => (
               <Row key={c.id} onClick={() => open(c.id)} className={cx(c.blocked && 'opacity-50')}>
                 <Avatar name={contactName(c)} />
-                <div className="w-56 min-w-0 shrink-0">
-                  <div className="truncate font-medium">{contactName(c)}</div>
-                  {c.username && c.name && <div className="truncate text-[12.5px] text-muted">@{c.username}</div>}
+                <div className="contents max-lg:block max-lg:min-w-0 max-lg:flex-1">
+                  <div className="w-56 min-w-0 shrink-0 max-lg:w-auto">
+                    <div className="truncate font-medium">{contactName(c)}</div>
+                    {c.username && c.name && <div className="truncate text-[12.5px] text-muted">@{c.username}</div>}
+                  </div>
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden max-lg:mt-1.5 max-lg:flex-wrap max-lg:empty:hidden">
+                    {c.tags?.map((t) => <TagPill key={t.id} tag={t} group={groupOf(t)} className="max-lg:!h-[22px] max-lg:!px-2 max-lg:!text-[11.5px]" />)}
+                  </div>
                 </div>
-                <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-                  {c.tags?.map((t) => <TagPill key={t.id} tag={t} group={groupOf(t)} />)}
-                </div>
-                <span className="w-32 shrink-0 truncate text-muted">{folders.find((f) => f.id === c.folder_id)?.name}</span>
-                <span className="w-10 shrink-0 text-right text-[12.5px] text-faint tabular-nums">{ago(c.last_seen_at)}</span>
+                <span className="w-32 shrink-0 max-lg:hidden truncate text-muted">{folders.find((f) => f.id === c.folder_id)?.name}</span>
+                <span className="w-10 shrink-0 text-right text-[12.5px] text-faint tabular-nums max-lg:self-start max-lg:pt-0.5">{ago(c.last_seen_at)}</span>
               </Row>
             ))}
           </Rows>
@@ -98,7 +114,7 @@ function ContactSheet({ id, onClose }: { id: string; onClose: () => void }) {
     <Sheet title={contact ? contactName(contact) : ''} onClose={onClose} footer={<Button icon={MessageCircle} onClick={openChat}>Open chat</Button>}>
       {!contact ? <Spinner /> : (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3 max-lg:grid-cols-1">
             <Field label="Name">
               <Input defaultValue={contact.name} onBlur={(e) => e.target.value !== contact.name && save({ name: e.target.value.trim() })} />
             </Field>

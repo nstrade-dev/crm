@@ -118,7 +118,7 @@ function Builder({ tabs, picker, scope, saved }: { tabs: ReactNode; picker: Reac
       flush
       title="Automation"
       tabs={tabs}
-      actions={
+      filters={
         <>
           {picker}
           <Button variant="ghost" icon={Undo2} aria-label="Undo" title="Undo" disabled={!past.length} onClick={undo} />
@@ -127,6 +127,10 @@ function Builder({ tabs, picker, scope, saved }: { tabs: ReactNode; picker: Reac
             <Toggle on={draft.enabled} onChange={(enabled) => set({ enabled })} />
             Live
           </label>
+        </>
+      }
+      actions={
+        <>
           {dirty && <Button variant="ghost" onClick={discard}>Discard</Button>}
           {problems.length ? (
             <Button className="!text-warn" onClick={() => select(problems[0].id)}>{problems.length} to fix</Button>
@@ -136,8 +140,9 @@ function Builder({ tabs, picker, scope, saved }: { tabs: ReactNode; picker: Reac
         </>
       }
     >
-      <div className="flex h-full min-h-0 gap-4 px-8 pb-8">
-        <Card className="w-[300px] shrink-0 overflow-y-auto p-2">
+      <div className="flex h-full min-h-0 gap-4 px-8 pb-8 max-lg:px-4 max-lg:pb-4">
+        {/* No room for the overview on a phone: the path on top and the arrows beside each button lead everywhere. */}
+        <Card className="w-[300px] shrink-0 overflow-y-auto p-2 max-lg:hidden">
           <Tree
             tree={draft.tree}
             selected={node.id}
@@ -277,7 +282,7 @@ function Editor({ draft, path, focus, set, edit, onSelect, onAdd, onRemove, onDu
   const patch = (p: Partial<MenuNode>) => edit(node.id, p)
 
   return (
-    <div className="mx-auto w-full max-w-[460px] space-y-4 px-6 py-6">
+    <div className="mx-auto w-full max-w-[460px] space-y-4 px-6 py-6 max-lg:px-4 max-lg:py-4">
       <div className="flex min-h-8 items-center gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 gap-y-0.5 text-[13px]">
           {path.map((n, i) => (
@@ -324,7 +329,7 @@ function Editor({ draft, path, focus, set, edit, onSelect, onAdd, onRemove, onDu
           {node.children.map((c) => {
             const Icon = TYPES[c.type].icon
             return (
-              <div key={c.id} className={cx('group flex h-10 items-center gap-1 rounded-xl bg-ink/[0.07] pr-1 pl-3', issue(c) && 'ring-1 ring-warn/40 ring-inset')}>
+              <div key={c.id} className={cx('group flex h-10 items-center gap-1 rounded-xl bg-ink/[0.07] pr-1 pl-3 max-lg:h-12', issue(c) && 'ring-1 ring-warn/40 ring-inset')}>
                 <Icon size={14} strokeWidth={1.7} className="shrink-0 text-muted" />
                 <input
                   aria-label="Button name"
@@ -336,12 +341,12 @@ function Editor({ draft, path, focus, set, edit, onSelect, onAdd, onRemove, onDu
                   onKeyDown={onEnter(() => onAdd(node.id))}
                   className="min-w-0 flex-1 bg-transparent text-center text-[13.5px] font-medium outline-none"
                 />
-                <Button variant="ghost" size="sm" icon={X} aria-label="Delete button" title="Delete" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => onRemove(c.id)} />
+                <Button variant="ghost" size="sm" icon={X} aria-label="Delete button" title="Delete" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 touch:opacity-100" onClick={() => onRemove(c.id)} />
                 <Button variant="ghost" size="sm" icon={ChevronRight} aria-label="Open" title="Open" onClick={() => onSelect(c.id)} />
               </div>
             )
           })}
-          <button onClick={() => onAdd(node.id)} className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-line-strong text-[13px] text-muted transition-colors hover:bg-ink/[0.04] hover:text-fg">
+          <button onClick={() => onAdd(node.id)} className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed max-lg:h-12 border-line-strong text-[13px] text-muted transition-colors hover:bg-ink/[0.04] hover:text-fg">
             <Plus size={14} />
             Button
           </button>

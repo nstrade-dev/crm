@@ -30,7 +30,7 @@ export function Team({ inviting, onInviteClose }: { inviting: boolean; onInviteC
                   <div className="truncate font-medium">{p.name}</div>
                   <div className="truncate text-[12.5px] text-muted">{p.email}</div>
                 </div>
-                <Select aria-label="Role" disabled={locked} value={p.role} onChange={(e) => update(p, { role: e.target.value as Role })} className="!h-9 !w-36 shrink-0 disabled:opacity-50">
+                <Select aria-label="Role" disabled={locked} value={p.role} onChange={(e) => update(p, { role: e.target.value as Role })} className="shrink-0 max-lg:!w-28 max-lg:!px-3 disabled:opacity-50 lg:!h-9 lg:!w-36">
                   {roles.map((r) => <option key={r} value={r}>{ROLES[r]}</option>)}
                 </Select>
                 <Toggle on={p.active} disabled={locked} onChange={(active) => update(p, { active })} />

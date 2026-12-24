@@ -71,13 +71,13 @@ export default function Workflows() {
           <Rows>
             {workflows.data.map((w) => (
               <Row key={w.id} onClick={() => setEditing(w)} className="first:rounded-t-3xl last:rounded-b-3xl">
-                <span className="w-56 shrink-0 truncate font-medium">{w.name}</span>
+                <span className="w-56 shrink-0 truncate font-medium max-lg:w-auto max-lg:min-w-0 max-lg:flex-1">{w.name}</span>
                 <Pill>{KINDS[w.kind]?.label ?? w.kind}</Pill>
-                {KINDS[w.kind]?.schedules && <span className="text-[12.5px] whitespace-nowrap text-muted">{scheduleLabel(w.schedule)}</span>}
-                <span title={w.last_result ?? undefined} className="min-w-0 flex-1 truncate text-right text-[12.5px] text-muted">
+                {KINDS[w.kind]?.schedules && <span className="text-[12.5px] whitespace-nowrap text-muted max-lg:hidden">{scheduleLabel(w.schedule)}</span>}
+                <span title={w.last_result ?? undefined} className="min-w-0 flex-1 truncate text-right text-[12.5px] text-muted max-lg:hidden">
                   {[w.last_run_at && ago(w.last_run_at), w.last_result].filter(Boolean).join(' · ')}
                 </span>
-                {KINDS[w.kind]?.runnable && <Button size="sm" icon={Play} onClick={(e) => { e.stopPropagation(); runNow(w) }}>Run now</Button>}
+                {KINDS[w.kind]?.runnable && <Button size="sm" icon={Play} compact onClick={(e) => { e.stopPropagation(); runNow(w) }}>Run now</Button>}
                 <Toggle on={w.enabled} onChange={(enabled) => write(sb.from('workflows').update({ enabled }).eq('id', w.id), 'workflows')} />
                 <Menu trigger={<Button variant="ghost" size="sm" icon={Ellipsis} />}>
                   {(close) => (

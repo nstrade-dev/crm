@@ -1,9 +1,10 @@
 // Resolving a chat: the team names the topic first (required), picking a ready-made title or writing one.
-// In the thread, each resolved topic ends with a clear line; hovering it tells what the topic was.
+// In the thread, each resolved topic ends with a clear line; hovering it (or tapping, on a phone) tells what the topic was.
 import { useState, type ReactNode } from 'react'
 import { CircleCheck, Pencil, Plus, Settings2, Trash2 } from 'lucide-react'
 import { useTeam } from '@/lib/auth'
 import { run, sb, useQ } from '@/lib/data'
+import { useTouch } from '@/lib/screen'
 import type { ChatMark, TopicTemplate } from '@/lib/types'
 import { cx, fullTime } from '@/lib/util'
 import { Button, Input, Modal, Textarea } from '@/ui'
@@ -26,6 +27,7 @@ export function ResolveDialog({ conversationId, messageId, mark, onClose }: {
   const [note, setNote] = useState(mark?.note ?? '')
   const [managing, setManaging] = useState(false)
   const [busy, setBusy] = useState(false)
+  const touch = useTouch() // no keyboard over the ready-made topics until someone wants to type
   const ready = title.trim().length > 0
 
   async function save() {
@@ -55,7 +57,7 @@ export function ResolveDialog({ conversationId, messageId, mark, onClose }: {
         <div>
           <div className="mb-2 flex items-center text-[12.5px] text-muted">
             Common topics
-            <button onClick={() => setManaging(true)} className="ml-auto inline-flex items-center gap-1 text-[12px] text-faint hover:text-fg">
+            <button onClick={() => setManaging(true)} className="ml-auto relative inline-flex items-center gap-1 text-[12px] text-faint before:absolute before:-inset-2.5 hover:text-fg">
               <Settings2 size={12} /> Manage
             </button>
           </div>
@@ -69,7 +71,7 @@ export function ResolveDialog({ conversationId, messageId, mark, onClose }: {
                   onClick={() => setTitle(t.title)}
                   aria-pressed={on}
                   className={cx(
-                    'inline-flex h-8 items-center rounded-full border px-3 text-[12.5px] transition-colors',
+                    'inline-flex h-8 items-center rounded-full border px-3 text-[12.5px] transition-colors max-lg:h-10 max-lg:px-4 max-lg:text-[13.5px]',
                     on ? 'border-fg bg-fg text-panel' : 'border-line text-muted hover:border-line-strong hover:text-fg',
                   )}
                 >
@@ -83,7 +85,7 @@ export function ResolveDialog({ conversationId, messageId, mark, onClose }: {
 
       <label className="block">
         <div className="mb-1.5 text-[12.5px] text-muted">Topic title <span className="text-bad">*</span></div>
-        <Input autoFocus placeholder="e.g. Deposit question" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} onKeyDown={onEnter(save)} />
+        <Input autoFocus={!touch} placeholder="e.g. Deposit question" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} onKeyDown={onEnter(save)} />
       </label>
       <label className="block">
         <div className="mb-1.5 text-[12.5px] text-muted">Note <span className="text-faint">(optional)</span></div>
@@ -115,7 +117,7 @@ function TemplateManager({ templates, onDone }: { templates: TopicTemplate[]; on
           <div key={t.id} className="group flex items-center gap-1.5">
             <Pencil size={13} className="shrink-0 text-faint" />
             <Input defaultValue={t.title} onBlur={(e) => rename(t, e.target.value)} onKeyDown={onEnter(() => (document.activeElement as HTMLElement)?.blur())} className="!h-9" />
-            <Button variant="ghost" size="sm" icon={Trash2} aria-label={`Delete ${t.title}`} onClick={() => run(sb.from('topic_templates').delete().eq('id', t.id))} className="opacity-0 group-hover:opacity-100 focus:opacity-100" />
+            <Button variant="ghost" size="sm" icon={Trash2} aria-label={`Delete ${t.title}`} onClick={() => run(sb.from('topic_templates').delete().eq('id', t.id))} className="opacity-0 group-hover:opacity-100 focus:opacity-100 touch:opacity-100" />
           </div>
         ))}
         <div className="flex items-center gap-1.5">
@@ -130,22 +132,40 @@ function TemplateManager({ templates, onDone }: { templates: TopicTemplate[]; on
 /** What happened in one topic, worked out from the messages loaded in the thread. */
 export type TopicInfo = { startedAt?: string; partial: boolean; messagesIn: number; messagesOut: number; tagIds: string[] }
 
-/** The end of a resolved topic: a clear line with its title. Hover for the details; click to rename. */
+/** The end of a resolved topic: a clear line with its title. Hover for the details and click to rename; on a phone, tap for both. */
 export function TopicLine({ mark, info, onEdit }: { mark: ChatMark; info: TopicInfo; onEdit?: () => void }) {
   const { byId } = useTeam()
   const { byId: tagById } = useTagBook()
   const [hover, setHover] = useState(false)
+  const touch = useTouch()
+  const [open, setOpen] = useState(false)
   const who = byId(mark.created_by)?.name
   const tags = info.tagIds.map(tagById).filter((t) => t !== undefined)
   const span = info.startedAt ? duration(info.startedAt, mark.created_at) : null
 
+  const facts = (
+    <>
+      {mark.note && <div className="mt-1 whitespace-pre-wrap text-muted">{mark.note}</div>}
+      <div className="mt-3 space-y-1 text-muted">
+        <Line label="Resolved">{fullTime(mark.created_at)}{who ? ` · ${who}` : ''}</Line>
+        {info.startedAt && <Line label="Started">{info.partial ? 'before ' : ''}{fullTime(info.startedAt)}{span && !info.partial ? ` · ${span}` : ''}</Line>}
+        <Line label="Messages">{info.messagesIn} in · {info.messagesOut} out{info.partial ? ' (loaded)' : ''}</Line>
+      </div>
+      {tags.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap gap-x-2.5 gap-y-1">
+          {tags.map((t) => <span key={t.id} className="inline-flex items-center gap-1"><Swatch tone={t.color} />{t.name}</span>)}
+        </div>
+      )}
+    </>
+  )
+
   return (
-    <div className="relative flex items-center gap-3 py-4" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+    <div className="relative flex items-center gap-3 py-4" onMouseEnter={() => setHover(!touch)} onMouseLeave={() => setHover(false)}>
       <span className="h-[2px] flex-1 rounded-full bg-fg/70" />
       <button
-        onClick={onEdit}
-        disabled={!onEdit}
-        className="inline-flex h-7 max-w-[70%] items-center gap-1.5 rounded-full bg-fg px-3 text-[12px] font-medium text-panel disabled:cursor-default"
+        onClick={touch ? () => setOpen(true) : onEdit}
+        disabled={!touch && !onEdit}
+        className="relative inline-flex h-7 max-w-[70%] before:absolute before:-inset-y-2.5 before:inset-x-0 items-center gap-1.5 rounded-full bg-fg px-3 text-[12px] font-medium text-panel disabled:cursor-default"
       >
         <CircleCheck size={13} className="shrink-0" />
         <span className="truncate">{mark.title || 'Resolved'}</span>
@@ -155,19 +175,14 @@ export function TopicLine({ mark, info, onEdit }: { mark: ChatMark; info: TopicI
       {hover && (
         <div className="animate-rise pointer-events-none absolute bottom-full left-1/2 z-20 mb-1 w-72 -translate-x-1/2 rounded-2xl border border-line-strong bg-overlay p-4 text-[12.5px] shadow-2xl">
           <div className="text-[13.5px] font-medium">{mark.title || 'No title'}</div>
-          {mark.note && <div className="mt-1 whitespace-pre-wrap text-muted">{mark.note}</div>}
-          <div className="mt-3 space-y-1 text-muted">
-            <Line label="Resolved">{fullTime(mark.created_at)}{who ? ` · ${who}` : ''}</Line>
-            {info.startedAt && <Line label="Started">{info.partial ? 'before ' : ''}{fullTime(info.startedAt)}{span && !info.partial ? ` · ${span}` : ''}</Line>}
-            <Line label="Messages">{info.messagesIn} in · {info.messagesOut} out{info.partial ? ' (loaded)' : ''}</Line>
-          </div>
-          {tags.length > 0 && (
-            <div className="mt-2.5 flex flex-wrap gap-x-2.5 gap-y-1">
-              {tags.map((t) => <span key={t.id} className="inline-flex items-center gap-1"><Swatch tone={t.color} />{t.name}</span>)}
-            </div>
-          )}
+          {facts}
           {onEdit && <div className="mt-3 text-[11.5px] text-faint">Click the line's title to edit</div>}
         </div>
+      )}
+      {open && (
+        <Modal title={mark.title || 'No title'} onClose={() => setOpen(false)} footer={onEdit && <Button icon={Pencil} onClick={() => { setOpen(false); onEdit() }}>Edit topic</Button>}>
+          <div className="-mt-3 text-[14px]">{facts}</div>
+        </Modal>
       )}
     </div>
   )

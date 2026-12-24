@@ -39,15 +39,17 @@ export function Flows({ tabs }: { tabs: ReactNode }) {
   const blank = (): Draft => ({ name: '', bot_id: null, enabled: true, trigger: { type: 'command', value: 'start' }, steps: [{ type: 'message', text: '' }], position: flows.data?.length ?? 0 })
 
   return (
-    <Page title="Automation" tabs={tabs} actions={<Button variant="primary" icon={Plus} onClick={() => setEditing(blank())}>New flow</Button>}>
+    <Page title="Automation" tabs={tabs} actions={<Button variant="primary" icon={Plus} compact onClick={() => setEditing(blank())}>New flow</Button>}>
       {flows.isLoading ? <Spinner /> : !flows.data?.length ? <Empty>No flows</Empty> : (
         <Card>
           <Rows>
             {flows.data.map((f) => (
               <Row key={f.id} onClick={() => setEditing(f)}>
                 <Toggle on={f.enabled} onChange={(enabled) => run(sb.from('flows').update({ enabled }).eq('id', f.id))} />
-                <span className="min-w-0 flex-1 truncate font-medium">{f.name}</span>
-                <span className="w-56 shrink-0 truncate text-muted">{triggerSummary(f.trigger)}</span>
+                <div className="contents max-lg:block max-lg:min-w-0 max-lg:flex-1">
+                  <div className="min-w-0 flex-1 truncate font-medium">{f.name}</div>
+                  <div className="w-56 shrink-0 truncate text-muted max-lg:w-auto max-lg:text-[12.5px]">{triggerSummary(f.trigger)}</div>
+                </div>
                 <span className="w-16 shrink-0 text-right text-muted tabular-nums">{f.steps.length} {f.steps.length === 1 ? 'step' : 'steps'}</span>
                 <RowMenu what={f.name} onDelete={() => run(sb.from('flows').delete().eq('id', f.id))} />
               </Row>
@@ -87,7 +89,7 @@ function FlowEditor({ initial, onClose }: { initial: Draft; onClose: () => void 
 
   return (
     <Sheet title={initial.id ? initial.name : 'New flow'} width={620} onClose={onClose} footer={<Button variant="primary" busy={busy} disabled={!valid} onClick={save}>Save</Button>}>
-      <div className="grid grid-cols-[1fr_180px] gap-3">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_180px]">
         <Input autoFocus={!initial.id} placeholder="Name" value={flow.name} onChange={(e) => set({ name: e.target.value })} />
         <Select aria-label="Bot" value={flow.bot_id ?? ''} onChange={(e) => set({ bot_id: e.target.value || null })}>
           <option value="">All bots</option>
@@ -98,7 +100,7 @@ function FlowEditor({ initial, onClose }: { initial: Draft; onClose: () => void 
       {/* The sequence: a trigger, then each step, joined by a thin line. */}
       <div className="relative space-y-3 pt-2 before:absolute before:top-6 before:bottom-5 before:left-4 before:w-px before:bg-line-strong">
         <Node icon={Zap} label="When">
-          <div className="grid grid-cols-[170px_1fr] gap-2">
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-[170px_1fr]">
             <Select aria-label="Trigger" value={flow.trigger.type} onChange={(e) => set({ trigger: { type: e.target.value as FlowTrigger['type'], value: '' } })}>
               {(Object.keys(TRIGGERS) as FlowTrigger['type'][]).map((t) => <option key={t} value={t}>{TRIGGERS[t].label}</option>)}
             </Select>

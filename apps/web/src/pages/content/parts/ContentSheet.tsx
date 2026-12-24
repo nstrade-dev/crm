@@ -46,7 +46,7 @@ export function ContentSheet({ item, project, channel, onClose }: Props) {
         </>
       }
     >
-      <div className="grid grid-cols-[minmax(0,340px)_minmax(0,1fr)] items-start gap-8">
+      <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
         <div className="space-y-3">
           <Preview item={item} project={project} channel={channel} />
           <Downloads media={item.media} />
@@ -153,8 +153,8 @@ function Slides({ images }: { images: MediaItem[] }) {
     <div>
       <div className="group relative overflow-hidden rounded-3xl border border-line">
         <img src={images[at].url} alt="" className="aspect-[4/5] w-full object-cover" />
-        {many && at > 0 && <Button size="sm" icon={ChevronLeft} onClick={() => setIndex(at - 1)} className="absolute top-1/2 left-2.5 -translate-y-1/2 !bg-black/60 opacity-0 group-hover:opacity-100" />}
-        {many && at < images.length - 1 && <Button size="sm" icon={ChevronRight} onClick={() => setIndex(at + 1)} className="absolute top-1/2 right-2.5 -translate-y-1/2 !bg-black/60 opacity-0 group-hover:opacity-100" />}
+        {many && at > 0 && <Button size="sm" icon={ChevronLeft} onClick={() => setIndex(at - 1)} className="absolute top-1/2 left-2.5 -translate-y-1/2 !bg-black/60 opacity-0 group-hover:opacity-100 touch:opacity-100" />}
+        {many && at < images.length - 1 && <Button size="sm" icon={ChevronRight} onClick={() => setIndex(at + 1)} className="absolute top-1/2 right-2.5 -translate-y-1/2 !bg-black/60 opacity-0 group-hover:opacity-100 touch:opacity-100" />}
       </div>
       {many && (
         <div className="mt-3 flex justify-center gap-1.5">
@@ -194,7 +194,7 @@ function ThreadEditor({ item, limit, onSave }: { item: Content; limit?: number; 
               onBlur={() => JSON.stringify(posts) !== JSON.stringify(saved) && onSave(posts)}
               className="min-h-20 pr-9"
             />
-            <button aria-label="Remove post" onClick={() => commit(posts.filter((_, n) => n !== i))} className="absolute top-2.5 right-2.5 text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-fg">
+            <button aria-label="Remove post" onClick={() => commit(posts.filter((_, n) => n !== i))} className="absolute top-2.5 right-2.5 text-faint opacity-0 transition-opacity group-hover:opacity-100 touch:opacity-100 hover:text-fg">
               <X size={14} />
             </button>
             {limit && <span className={cx('absolute right-3 bottom-2 text-[11.5px] tabular-nums', text.length > limit ? 'text-bad' : 'text-faint')}>{text.length}/{limit}</span>}

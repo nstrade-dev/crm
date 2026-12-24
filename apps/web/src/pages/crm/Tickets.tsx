@@ -27,19 +27,21 @@ export default function Tickets() {
     <Page
       title="Tickets"
       tabs={<Segmented value={status} onChange={setStatus} options={STATUSES.map((s) => ({ value: s, label: TICKET_STATUS[s].label }))} />}
-      actions={<Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>New ticket</Button>}
+      actions={<Button variant="primary" icon={Plus} compact onClick={() => setCreating(true)}>New ticket</Button>}
     >
       {tickets.isLoading ? <Spinner /> : !tickets.data?.length ? <Empty>No tickets</Empty> : (
         <Card>
           <Rows>
             {tickets.data.map((t) => (
               <Row key={t.id} onClick={() => setOpenId(t.id)}>
-                <span className="w-12 shrink-0 text-faint tabular-nums">#{t.number}</span>
-                <span className="min-w-0 flex-1 truncate font-medium">{t.title}</span>
-                {t.contact && <span className="w-44 shrink-0 truncate text-muted">{contactName(t.contact)}</span>}
+                <span className="w-12 shrink-0 text-faint tabular-nums max-lg:w-auto max-lg:self-start">#{t.number}</span>
+                <div className="contents max-lg:block max-lg:min-w-0 max-lg:flex-1">
+                  <span className="min-w-0 flex-1 truncate font-medium max-lg:line-clamp-2 max-lg:whitespace-normal">{t.title}</span>
+                  {t.contact && <span className="w-44 shrink-0 truncate text-muted max-lg:mt-0.5 max-lg:block max-lg:w-auto max-lg:text-[12.5px]">{contactName(t.contact)}</span>}
+                </div>
                 {t.priority !== 'normal' && <Pill tone={TICKET_PRIORITY[t.priority].tone}>{TICKET_PRIORITY[t.priority].label}</Pill>}
-                <span className="flex w-7 shrink-0 justify-center">{byId(t.assignee_id) && <Avatar name={byId(t.assignee_id)!.name} size={26} />}</span>
-                <span className="w-9 shrink-0 text-right text-[12.5px] text-faint tabular-nums">{ago(t.created_at)}</span>
+                <span className="flex w-7 shrink-0 justify-center max-lg:hidden">{byId(t.assignee_id) && <Avatar name={byId(t.assignee_id)!.name} size={26} />}</span>
+                <span className="w-9 shrink-0 text-right text-[12.5px] text-faint tabular-nums max-lg:hidden">{ago(t.created_at)}</span>
                 <RowMenu what={`ticket #${t.number}`} onDelete={() => run(sb.from('tickets').delete().eq('id', t.id))} />
               </Row>
             ))}

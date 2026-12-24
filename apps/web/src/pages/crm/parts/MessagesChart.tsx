@@ -52,11 +52,12 @@ export function MessagesChart<K extends string = (typeof SERIES)[number]['key']>
 
   // Name each line at its right end when the two ends are far enough apart; otherwise the legend carries it.
   const last = days[n - 1]
-  const labelsFit = last && series.length === 2 ? Math.abs(y(last[series[0].key]) - y(last[series[1].key])) >= 15 : false
+  const narrow = width < 480
+  const labelsFit = last && !narrow && series.length === 2 ? Math.abs(y(last[series[0].key]) - y(last[series[1].key])) >= 15 : false
   const innerW = Math.max(0, width - PAD.left - (labelsFit ? LABEL_ROOM : 12))
   const x = (i: number) => PAD.left + (n > 1 ? (i * innerW) / (n - 1) : innerW / 2)
   const path = (key: K) => days.map((d, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(d[key]).toFixed(1)}`).join('')
-  const every = Math.ceil(n / 6)
+  const every = Math.ceil(n / (narrow ? 4 : 6))
 
   function onMove(e: PointerEvent<SVGSVGElement>) {
     const left = e.currentTarget.getBoundingClientRect().left
@@ -88,13 +89,13 @@ export function MessagesChart<K extends string = (typeof SERIES)[number]['key']>
             onFocus={() => setHover((h) => h ?? n - 1)}
             onBlur={() => setHover(null)}
             onKeyDown={onKey}
-            className="block rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-line-strong"
+            className="block touch-pan-y rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-line-strong"
           >
             {[0, 1, 2, 3, 4].map((t) => {
               const value = (top / 4) * t
               return (
                 <g key={t}>
-                  <line x1={PAD.left} x2={PAD.left + innerW} y1={y(value)} y2={y(value)} stroke="white" strokeOpacity={t === 0 ? 0.16 : 0.06} />
+                  <line x1={PAD.left} x2={PAD.left + innerW} y1={y(value)} y2={y(value)} stroke="var(--color-ink)" strokeOpacity={t === 0 ? 0.16 : 0.06} />
                   <text x={PAD.left - 10} y={y(value) + 4} textAnchor="end" className="fill-faint text-[11px] tabular-nums">{compact(value)}</text>
                 </g>
               )
@@ -103,7 +104,7 @@ export function MessagesChart<K extends string = (typeof SERIES)[number]['key']>
               <text key={d.day} x={x(i)} y={HEIGHT - 6} textAnchor={i === 0 ? 'start' : 'middle'} className="fill-faint text-[11px]">{dayLabel(d.day)}</text>
             ))}
 
-            {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={PAD.top + innerH} stroke="white" strokeOpacity={0.22} />}
+            {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={PAD.top + innerH} stroke="var(--color-ink)" strokeOpacity={0.22} />}
 
             {series.map((s) => (
               <g key={s.key}>

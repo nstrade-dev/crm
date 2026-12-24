@@ -12,14 +12,16 @@ export function Templates({ tabs }: { tabs: ReactNode }) {
   const [editing, setEditing] = useState<Draft | null>(null)
 
   return (
-    <Page title="Automation" tabs={tabs} actions={<Button variant="primary" icon={Plus} onClick={() => setEditing({ shortcut: '', body: '' })}>New template</Button>}>
+    <Page title="Automation" tabs={tabs} actions={<Button variant="primary" icon={Plus} compact onClick={() => setEditing({ shortcut: '', body: '' })}>New template</Button>}>
       {templates.isLoading ? <Spinner /> : !templates.data?.length ? <Empty>No templates</Empty> : (
         <Card>
           <Rows>
             {templates.data.map((t) => (
               <Row key={t.id} onClick={() => setEditing(t)}>
-                <span className="w-44 shrink-0 truncate font-medium">/{t.shortcut}</span>
-                <span className="min-w-0 flex-1 truncate text-muted">{t.body}</span>
+                <div className="contents max-lg:block max-lg:min-w-0 max-lg:flex-1">
+                  <span className="w-44 shrink-0 truncate font-medium">/{t.shortcut}</span>
+                  <span className="min-w-0 flex-1 truncate text-muted max-lg:line-clamp-2 max-lg:text-[13px] max-lg:whitespace-normal">{t.body}</span>
+                </div>
                 <RowMenu what={`/${t.shortcut}`} onDelete={() => run(sb.from('templates').delete().eq('id', t.id))} />
               </Row>
             ))}

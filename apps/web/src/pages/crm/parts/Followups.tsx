@@ -24,7 +24,7 @@ export function Followups({ tabs }: { tabs: ReactNode }) {
   const blank: Draft = { name: '', enabled: true, after_hours: 24, max_times: 1, instruction: '', mode: 'suggest' }
 
   return (
-    <Page title="Automation" tabs={tabs} actions={<Button variant="primary" icon={Plus} onClick={() => setEditing(blank)}>New rule</Button>}>
+    <Page title="Automation" tabs={tabs} actions={<Button variant="primary" icon={Plus} compact onClick={() => setEditing(blank)}>New rule</Button>}>
       {rules.isLoading ? <Spinner /> : (
         <div className="space-y-7">
           <Section title="Rules">
@@ -34,8 +34,10 @@ export function Followups({ tabs }: { tabs: ReactNode }) {
                   {rules.data.map((r) => (
                     <Row key={r.id} onClick={() => setEditing(r)}>
                       <Toggle on={r.enabled} onChange={(enabled) => run(sb.from('followup_rules').update({ enabled }).eq('id', r.id))} />
-                      <span className="min-w-0 flex-1 truncate font-medium">{r.name}</span>
-                      <span className="shrink-0 text-muted">After {r.after_hours}h · up to {r.max_times}× · {r.mode === 'auto' ? 'Auto' : 'Suggest'}</span>
+                      <div className="contents max-lg:block max-lg:min-w-0 max-lg:flex-1">
+                        <div className="min-w-0 flex-1 truncate font-medium">{r.name}</div>
+                        <div className="shrink-0 text-muted max-lg:text-[12.5px]">After {r.after_hours}h · up to {r.max_times}× · {r.mode === 'auto' ? 'Auto' : 'Suggest'}</div>
+                      </div>
                       <RowMenu what={r.name} onDelete={() => run(sb.from('followup_rules').delete().eq('id', r.id))} />
                     </Row>
                   ))}
@@ -50,9 +52,11 @@ export function Followups({ tabs }: { tabs: ReactNode }) {
                 <Rows>
                   {scheduled.data.map((f) => (
                     <Row key={f.id} onClick={() => navigate(`/inbox/${f.conversation_id}`)}>
-                      <span className="w-48 shrink-0 truncate font-medium">{contactName(f.conversation?.contact)}</span>
-                      <span className="min-w-0 flex-1 truncate text-muted">{f.body || 'Written by AI'}</span>
-                      <span className="shrink-0 text-muted tabular-nums">{fullTime(f.due_at)}</span>
+                      <div className="contents max-lg:block max-lg:min-w-0 max-lg:flex-1">
+                        <div className="w-48 shrink-0 truncate font-medium max-lg:w-auto">{contactName(f.conversation?.contact)}</div>
+                        <div className="min-w-0 flex-1 truncate text-muted">{f.body || 'Written by AI'}</div>
+                        <div className="shrink-0 text-muted tabular-nums max-lg:text-[12.5px]">{fullTime(f.due_at)}</div>
+                      </div>
                       <span onClick={(e) => e.stopPropagation()}>
                         <Button variant="ghost" size="sm" icon={X} aria-label="Cancel follow-up" onClick={() => run(sb.from('followups').update({ status: 'cancelled' }).eq('id', f.id))} />
                       </span>
@@ -86,7 +90,7 @@ function RuleForm({ initial, onClose }: { initial: Draft; onClose: () => void })
   return (
     <Modal title={initial.id ? 'Follow-up rule' : 'New rule'} onClose={onClose} footer={<Button variant="primary" busy={busy} disabled={!rule.name.trim()} onClick={save}>Save</Button>}>
       <Input autoFocus={!initial.id} placeholder="Name" value={rule.name} onChange={(e) => set({ name: e.target.value })} />
-      <div className="grid grid-cols-3 items-end gap-3">
+      <div className="grid grid-cols-3 items-end gap-3 max-lg:grid-cols-2">
         <Field label="Hours of silence"><Input type="number" min={1} value={rule.after_hours} onChange={(e) => set({ after_hours: whole(e.target.value, 1) })} /></Field>
         <Field label="Max times"><Input type="number" min={1} value={rule.max_times} onChange={(e) => set({ max_times: whole(e.target.value, 1) })} /></Field>
         <Segmented value={rule.mode} onChange={(mode) => set({ mode })} options={MODES} />

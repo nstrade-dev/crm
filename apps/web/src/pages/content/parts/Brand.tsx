@@ -16,7 +16,7 @@ export function Brand({ project, channels }: { project: Project; channels: Chann
   const saveDesign = (patch: Design) => save({ design: { ...project.design, ...patch } })
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-10">
+    <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="space-y-5">
         <div className="grid grid-cols-2 gap-4">
           <Field label="Name"><AutoInput value={project.name} onSave={(name) => name.trim() && save({ name: name.trim() })} /></Field>

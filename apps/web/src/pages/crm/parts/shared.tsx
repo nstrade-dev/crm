@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { MoreHorizontal, Plus, Trash2 } from 'lucide-react'
 import { useTeam } from '@/lib/auth'
 import { run, sb, unwrap, useQ } from '@/lib/data'
+import { useTouch } from '@/lib/screen'
 import type { Bot, Contact, ContactNote, Folder, Tag } from '@/lib/types'
 import { fullTime } from '@/lib/util'
 import { Button, Confirm, Input, Menu, MenuItem, Select } from '@/ui'
@@ -91,6 +92,7 @@ export function useAutosave<T>(initial: T, save: (value: T) => unknown, delay = 
 /** The tags on a contact: remove with ×, add from the grouped list or type a new one. */
 export function TagEditor({ contact }: { contact: Contact }) {
   const { tags, groupOf } = useTagBook()
+  const touch = useTouch()
   const [name, setName] = useState('')
   const mine = (contact.tags ?? []).map((t) => tags.find((x) => x.id === t.id) ?? t)
 
@@ -112,8 +114,8 @@ export function TagEditor({ contact }: { contact: Contact }) {
       ))}
       <Menu align="left" trigger={<Button variant="ghost" size="sm" icon={Plus} aria-label="Add tag" />}>
         {(close) => (
-          <div className="w-56">
-            <Input autoFocus placeholder="Find or create a tag" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={onEnter(() => create(close))} className="mb-1 !h-9" />
+          <div className="w-56 max-lg:w-full">
+            <Input autoFocus={!touch} placeholder="Find or create a tag" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={onEnter(() => create(close))} className="mb-1 !h-9" />
             <TagChoices canCreate query={name} exclude={mine.map((m) => m.id)} onPick={(t) => { attach(t.id); setName(''); close() }} />
           </div>
         )}
@@ -153,7 +155,7 @@ export function Notes({ contactId }: { contactId: string }) {
           <div className="whitespace-pre-wrap break-words">{n.body}</div>
           <div className="mt-1 flex items-center gap-1.5 text-[12px] text-faint">
             {byId(n.author_id)?.name ?? 'Unknown'} · {fullTime(n.created_at)}
-            <button className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 hover:text-fg" aria-label="Delete note" onClick={() => run(sb.from('contact_notes').delete().eq('id', n.id))}>
+            <button className="relative ml-auto opacity-0 transition-opacity group-hover:opacity-100 before:absolute before:-inset-3 hover:text-fg touch:opacity-100" aria-label="Delete note" onClick={() => run(sb.from('contact_notes').delete().eq('id', n.id))}>
               <Trash2 size={13} />
             </button>
           </div>

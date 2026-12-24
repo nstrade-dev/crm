@@ -1,3 +1,4 @@
+// Tracking → Links. The owner makes and changes links; everyone else on the team can look, and copy a link to share it.
 import { useMemo, useState } from 'react'
 import { Copy, Plus } from 'lucide-react'
 import { can, useMe } from '@/lib/auth'
@@ -5,7 +6,7 @@ import { run, runJob, sb, useEngine, useQ } from '@/lib/data'
 import { toast } from '@/lib/toast'
 import type { ChatMenu, LinkStats, MenuNode, TrackingLink } from '@/lib/types'
 import { compact, copyText, cx, slugify } from '@/lib/util'
-import { Button, Card, Dot, Empty, Field, Input, Page, Pill, Row, Rows, Segmented, Select, Sheet, Spinner, Textarea, Toggle } from '@/ui'
+import { Button, Card, Dot, Empty, Field, Input, Modal, Page, Pill, Row, Rows, Segmented, Select, Sheet, Spinner, Textarea, Toggle } from '@/ui'
 import { RowMenu, useBots } from '../crm/parts/shared'
 
 export const linkUrl = (slug: string) => `${location.origin}/l/${slug}`
@@ -29,52 +30,54 @@ function useSetting(key: string) {
 }
 
 export default function Links() {
-  const me = useMe()
+  const owner = can.owner(useMe().role)
   const links = useQ<TrackingLink[]>(['links'], () => sb.from('links').select().order('created_at', { ascending: false }))
   const stats = useQ<LinkStats>(['link_clicks+conversations', 'stats', 30], () => sb.rpc('link_stats', { days: 30 }), { refetchInterval: 60_000, meta: { live: {} } })
   const business = useSetting('tracking.business_username')
   const [editing, setEditing] = useState<Draft | null>(null)
 
+  const [viewing, setViewing] = useState<TrackingLink | null>(null)
+
   const missingBusiness = !business && links.data?.some((l) => l.target === 'business')
 
   return (
-    <Page title="Links" actions={<Button variant="primary" icon={Plus} onClick={() => setEditing(blank)}>New link</Button>}>
+    <Page title="Links" actions={owner && <Button variant="primary" icon={Plus} compact onClick={() => setEditing(blank)}>New link</Button>}>
       {missingBusiness && (
         <div className="mb-4 rounded-2xl border border-line-strong px-4 py-3 text-[13.5px] text-muted">
-          Business links need your Telegram Business username. {can.admin(me.role) ? 'Add it in Tracking → Setup.' : 'Ask an admin to add it in Setup.'}
+          Business links need your Telegram Business username. {owner ? 'Add it in Tracking → Setup.' : 'Ask the owner to add it in Setup.'}
         </div>
       )}
       {links.isLoading ? <Spinner /> : !links.data?.length ? (
-        <Empty action={<Button icon={Plus} onClick={() => setEditing(blank)}>New link</Button>}>
-          Make a link for a website button, an ad or your bio. It opens a Telegram chat and counts every click.
+        <Empty action={owner && <Button icon={Plus} onClick={() => setEditing(blank)}>New link</Button>}>
+          {owner ? 'Make a link for a website button, an ad or your bio. It opens a Telegram chat and counts every click.' : 'No links yet'}
         </Empty>
       ) : (
         <Card>
-          <div className="flex items-center gap-4 border-b border-line px-5 py-2.5 text-[12px] text-faint">
+          <div className="flex items-center gap-4 border-b border-line px-5 py-2.5 text-[12px] text-faint max-lg:gap-2 max-lg:px-4">
             <span className="min-w-0 flex-1">Last 30 days</span>
-            <span className="w-16 text-right">Clicks</span>
-            <span className="w-16 text-right">Chats</span>
-            <span className="w-[76px]" />
+            <span className="w-16 text-right max-lg:w-12">Clicks</span>
+            <span className="w-16 text-right max-lg:w-12">Chats</span>
+            <span className={owner ? 'w-[76px]' : 'w-9'} />
           </div>
           <Rows>
             {links.data.map((l) => {
               const s = stats.data?.links?.[l.id]
               return (
-                <Row key={l.id} onClick={() => setEditing(l)} className={cx(!l.enabled && 'opacity-50')}>
+                <Row key={l.id} onClick={() => (owner ? setEditing(l) : setViewing(l))} className={cx('max-lg:gap-2', !l.enabled && 'opacity-50')}>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="truncate font-medium">{l.name}</span>
-                      <Pill>{l.target === 'bot' ? 'Bot' : 'Business'}</Pill>
-                      {l.pixel_id && <Pill>Own pixel</Pill>}
+                      <Pill className="max-lg:hidden">{l.target === 'bot' ? 'Bot' : 'Business'}</Pill>
+                      {l.pixel_id && <Pill className="max-lg:hidden">Own pixel</Pill>}
                       {!l.enabled && <Pill>Off</Pill>}
                     </div>
-                    <div className="mt-0.5 truncate text-[12.5px] text-muted">/l/{l.slug}</div>
+                    <div className="mt-0.5 truncate text-[12.5px] text-muted">/l/{l.slug}<span className="lg:hidden"> · {l.target === 'bot' ? 'Bot' : 'Business'}</span></div>
                   </div>
-                  <span className="w-16 text-right tabular-nums">{compact(s?.clicks ?? 0)}</span>
-                  <span className="w-16 text-right tabular-nums">{compact(s?.chats ?? 0)}</span>
-                  <span className="flex w-[76px] justify-end" onClick={(e) => e.stopPropagation()}>
+                  <span className="w-16 text-right tabular-nums max-lg:w-12">{compact(s?.clicks ?? 0)}</span>
+                  <span className="w-16 text-right tabular-nums max-lg:w-12">{compact(s?.chats ?? 0)}</span>
+                  <span className={cx('flex justify-end', owner ? 'w-[76px]' : 'w-9')} onClick={(e) => e.stopPropagation()}>
                     <Button variant="ghost" size="sm" icon={Copy} aria-label="Copy link" onClick={() => copyText(linkUrl(l.slug)).then(() => toast('Link copied', 'ok'))} />
-                    <RowMenu what={l.name} onDelete={() => run(sb.from('links').delete().eq('id', l.id))} />
+                    {owner && <RowMenu what={l.name} onDelete={() => run(sb.from('links').delete().eq('id', l.id))} />}
                   </span>
                 </Row>
               )
@@ -83,7 +86,30 @@ export default function Links() {
         </Card>
       )}
       {editing && <LinkForm key={editing.id ?? 'new'} initial={editing} taken={(links.data ?? []).filter((l) => l.id !== editing.id).map((l) => l.slug)} onClose={() => setEditing(null)} />}
+      {viewing && <LinkView link={viewing} stats={stats.data?.links?.[viewing.id]} onClose={() => setViewing(null)} />}
     </Page>
+  )
+}
+
+/** A link's facts, for teammates who can look but not change. */
+function LinkView({ link: l, stats, onClose }: { link: TrackingLink; stats?: LinkStats['links'][string]; onClose: () => void }) {
+  const bots = useBots().data ?? []
+  const facts: [string, string | false][] = [
+    ['Opens', l.target === 'business' ? 'A chat with the Business account' : `A chat with ${bots.find((b) => b.id === l.bot_id)?.name ?? bots[0]?.name ?? 'the bot'}`],
+    ['Message waiting in their box', l.target === 'business' && l.message],
+    ['Last 30 days', `${stats?.clicks ?? 0} clicks · ${stats?.people ?? 0} people · ${stats?.chats ?? 0} chats`],
+    ['Status', l.enabled ? 'Active' : 'Off'],
+  ]
+  return (
+    <Modal title={l.name} onClose={onClose} footer={<Button variant="primary" icon={Copy} onClick={() => copyText(linkUrl(l.slug)).then(() => toast('Link copied', 'ok'))}>Copy link</Button>}>
+      <div className="rounded-2xl bg-ink/[0.04] px-4 py-3 break-all">{linkUrl(l.slug)}</div>
+      {facts.map(([label, value]) => value && (
+        <div key={label}>
+          <div className="mb-0.5 text-[12.5px] text-muted">{label}</div>
+          <div className="whitespace-pre-wrap">{value}</div>
+        </div>
+      ))}
+    </Modal>
   )
 }
 
@@ -110,9 +136,8 @@ function LinkForm({ initial, taken, onClose }: { initial: Draft; taken: string[]
   const [ownPixel, setOwnPixel] = useState(Boolean(initial.pixel_id))
   const [token, setToken] = useState('')
   const [testing, setTesting] = useState(false)
-  const admin = can.admin(useMe().role)
   const { online } = useEngine()
-  const secrets = useQ<string[]>(['secrets', 'keys'], () => sb.rpc('secret_keys'), { enabled: admin })
+  const secrets = useQ<string[]>(['secrets', 'keys'], () => sb.rpc('secret_keys'))
   const hasToken = Boolean(initial.id && secrets.data?.includes(tokenKey(initial.id)))
   const bots = useBots().data ?? []
   const menus = useQ<ChatMenu[]>(['menus'], () => sb.from('menus').select()).data ?? []
@@ -143,7 +168,7 @@ function LinkForm({ initial, taken, onClose }: { initial: Draft; taken: string[]
     delete row.id
     const saved = await run<TrackingLink>(initial.id ? sb.from('links').update(row).eq('id', initial.id).select().single() : sb.from('links').insert(row).select().single())
     // The token is stored apart from the link, where nobody can read it back. Switching back to the default pixel removes it.
-    if (saved && admin && (token.trim() || (!ownPixel && hasToken))) {
+    if (saved && (token.trim() || (!ownPixel && hasToken))) {
       await run(sb.rpc('set_secret', { k: tokenKey(saved.id), v: ownPixel ? token.trim() : '' }))
     }
     setBusy(false)
@@ -175,7 +200,7 @@ function LinkForm({ initial, taken, onClose }: { initial: Draft; taken: string[]
 
         <Field label="Link">
           <div className="flex items-center gap-2">
-            <span className="shrink-0 text-[13.5px] text-muted">{location.host}/l/</span>
+            <span className="shrink-0 text-[13.5px] text-muted"><span className="max-lg:hidden">{location.host}</span>/l/</span>
             <Input
               value={d.slug}
               placeholder="join"
@@ -231,17 +256,16 @@ function LinkForm({ initial, taken, onClose }: { initial: Draft; taken: string[]
             <Field label="Meta pixel">
               <Segmented
                 value={ownPixel ? 'own' : 'default'}
-                onChange={(v) => admin && setOwnPixel(v === 'own')}
+                onChange={(v) => setOwnPixel(v === 'own')}
                 options={[{ value: 'default', label: 'Default pixel' }, { value: 'own', label: 'Own pixel' }]}
               />
               <p className="mt-2 text-[12.5px] text-muted">
                 {ownPixel ? 'Clicks from this link go only to the pixel below.' : 'Uses the pixel from Tracking → Setup.'}
-                {!admin && ' Only admins can change this.'}
               </p>
             </Field>
           )}
 
-          {d.meta_event && ownPixel && admin && (
+          {d.meta_event && ownPixel && (
             <>
               <Field label="Pixel ID">
                 <Input value={d.pixel_id ?? ''} placeholder="123456789012345" inputMode="numeric" onChange={(e) => set({ pixel_id: e.target.value.replace(/\D/g, '') })} />
@@ -275,7 +299,6 @@ function LinkForm({ initial, taken, onClose }: { initial: Draft; taken: string[]
               )}
             </>
           )}
-          {d.meta_event && ownPixel && !admin && <p className="text-[12.5px] text-muted">Pixel {initial.pixel_id}</p>}
         </div>
       </div>
     </Sheet>

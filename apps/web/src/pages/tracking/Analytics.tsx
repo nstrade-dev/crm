@@ -34,23 +34,23 @@ export default function Analytics() {
   const topSource = Math.max(1, ...(s?.sources ?? []).map((x) => x.clicks))
 
   return (
-    <Page title="Analytics" actions={<Segmented value={range} onChange={setRange} options={RANGES} />}>
+    <Page title="Analytics" filters={<Segmented value={range} onChange={setRange} options={RANGES} />}>
       {!s?.days ? <Spinner /> : (
         <div className={cx('space-y-4 transition-opacity', stats.isPlaceholderData && 'opacity-50')}>
-          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 max-lg:gap-2 xl:grid-cols-4">
             <Stat label="Clicks" value={compact(s.clicks)} hint={`${compact(people)} people`} />
             <Stat label="Chats started" value={compact(s.chats)} />
             <Stat label="Click → chat" value={rate(s.chats, s.clicks)} />
             <Stat label="Sent to Meta" value={compact(s.meta_sent)} hint={s.meta_failed ? <span className="text-bad">{compact(s.meta_failed)} failed</span> : undefined} />
           </div>
 
-          <div className="grid grid-cols-[minmax(0,2fr)_minmax(260px,1fr)] gap-4">
-            <Card className="px-6 py-5">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
+            <Card className="px-6 py-5 max-lg:px-4">
               <h2 className="mb-4 font-medium">Clicks and chats</h2>
               <MessagesChart days={s.days} series={SERIES} label="Link clicks and chats started per day" />
             </Card>
 
-            <Card className="px-6 py-5">
+            <Card className="px-6 py-5 max-lg:px-4">
               <h2 className="mb-4 font-medium">Where clicks come from</h2>
               {!s.sources.length ? <div className="text-muted">No clicks yet</div> : (
                 <div className="space-y-3.5">
@@ -71,20 +71,20 @@ export default function Analytics() {
           </div>
 
           <Card>
-            <div className="flex items-center gap-4 border-b border-line px-5 py-3 text-[12px] text-faint">
+            <div className="flex items-center gap-4 border-b border-line px-5 py-3 text-[12px] text-faint max-lg:gap-2 max-lg:px-4">
               <span className="min-w-0 flex-1">Link</span>
-              <span className="w-20 text-right">Clicks</span>
-              <span className="w-20 text-right">People</span>
-              <span className="w-20 text-right">Chats</span>
-              <span className="w-24 text-right">Click → chat</span>
+              <span className="w-20 text-right max-lg:w-12">Clicks</span>
+              <span className="w-20 text-right max-lg:hidden">People</span>
+              <span className="w-20 text-right max-lg:w-12">Chats</span>
+              <span className="w-24 text-right max-lg:w-20">Click → chat</span>
             </div>
             {!rows.length ? <div className="px-5 py-4 text-muted">No links yet</div> : rows.map((l) => (
-              <div key={l.id} className="flex items-center gap-4 border-b border-line px-5 py-3 last:border-0">
+              <div key={l.id} className="flex items-center gap-4 border-b border-line px-5 py-3 last:border-0 max-lg:gap-2 max-lg:px-4">
                 <span className="min-w-0 flex-1 truncate">{l.name}</span>
-                <span className="w-20 text-right tabular-nums">{compact(l.clicks)}</span>
-                <span className="w-20 text-right tabular-nums">{compact(l.people)}</span>
-                <span className="w-20 text-right tabular-nums">{compact(l.chats)}</span>
-                <span className="w-24 text-right tabular-nums">{rate(l.chats, l.clicks)}</span>
+                <span className="w-20 text-right tabular-nums max-lg:w-12">{compact(l.clicks)}</span>
+                <span className="w-20 text-right tabular-nums max-lg:hidden">{compact(l.people)}</span>
+                <span className="w-20 text-right tabular-nums max-lg:w-12">{compact(l.chats)}</span>
+                <span className="w-24 text-right tabular-nums max-lg:w-20">{rate(l.chats, l.clicks)}</span>
               </div>
             ))}
           </Card>

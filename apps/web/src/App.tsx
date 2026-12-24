@@ -38,7 +38,7 @@ export function App() {
   if (!me?.active) {
     return (
       <Notice>
-        Your account is waiting for an admin to switch it on.
+        Your account is waiting for the owner to switch it on.
         <Button className="mt-5" onClick={() => sb.auth.signOut()}>Sign out</Button>
       </Notice>
     )
@@ -46,7 +46,7 @@ export function App() {
 
   const crm = can.crm(me.role)
   const content = can.content(me.role)
-  const admin = can.admin(me.role)
+  const owner = can.owner(me.role)
 
   return (
     <Suspense fallback={<div className="h-full"><Spinner /></div>}>
@@ -66,7 +66,7 @@ export function App() {
               <Route path="tracking" element={<Links />} />
               <Route path="tracking/sources" element={<Sources />} />
               <Route path="tracking/analytics" element={<TrackingAnalytics />} />
-              {admin && <Route path="tracking/setup" element={<TrackingSetup />} />}
+              {owner && <Route path="tracking/setup" element={<TrackingSetup />} />}
             </>
           )}
           {content && (
@@ -76,7 +76,7 @@ export function App() {
               <Route path="content/:slug" element={<Studio />} />
             </>
           )}
-          {admin && (
+          {owner && (
             <>
               <Route path="bot" element={<Navigate to="/bot/reaction" replace />} />
               <Route path="bot/reaction" element={<Reaction />} />

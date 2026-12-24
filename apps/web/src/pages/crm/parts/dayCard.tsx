@@ -1,15 +1,15 @@
 // What the Calendar shows for each day, one layout for the whole team, picked by an admin in a live preview:
 // - the day card on the calendar: one big number and up to 4 small ones;
 // - the summary when hovering a day: which numbers and tags, in what order (rows dragged into place).
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
-import { Eye, EyeOff, GripVertical, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { ArrowUp, Eye, EyeOff, GripVertical, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { can, useMe } from '@/lib/auth'
 import { run, sb, useQ } from '@/lib/data'
 import { formatDay } from '@/lib/days'
 import { toast } from '@/lib/toast'
 import type { CalendarDay, Tag } from '@/lib/types'
 import { cx } from '@/lib/util'
-import { Button, Segmented, useEscape } from '@/ui'
+import { Button, Popover, Segmented } from '@/ui'
 import { Swatch, useTagBook } from './tags'
 
 export const STATS = {
@@ -113,10 +113,24 @@ export function CellFace({ day, stats: s, today, main, small }: { day: string; s
   )
 }
 
-/** The card's rows, as seen when hovering a day. */
-export function CardRows({ items, stats }: { items: Item[]; stats: CalendarDay }) {
+/** The same day card at phone size: the date, the big number, and a coloured dot for each small tag above 0. */
+export function PhoneCellFace({ day, stats: s, today, main, small }: { day: string; stats?: CalendarDay; today?: boolean; main: Item | null; small: Item[] }) {
+  const big = main && s ? main.value(s) : 0
   return (
-    <div className="space-y-1.5 text-[13px]">
+    <>
+      <span className={cx('flex size-6 items-center justify-center rounded-full text-[12.5px] tabular-nums', today ? 'bg-fg font-medium text-panel' : 'text-muted')}>{Number(day.slice(8))}</span>
+      <span className="h-[18px] text-[15px] leading-[18px] font-medium tracking-[-0.03em] tabular-nums">{big > 0 && big}</span>
+      <span className="flex h-1.5 items-center gap-[3px]">
+        {s && small.map((i) => i.tag && i.value(s) > 0 && <Swatch key={i.key} tone={i.tag.color} className="!size-[5px]" />)}
+      </span>
+    </>
+  )
+}
+
+/** The card's rows, as seen when hovering a day (or tapping it, on a phone). */
+export function CardRows({ items, stats, className }: { items: Item[]; stats: CalendarDay; className?: string }) {
+  return (
+    <div className={cx('text-[13px]', className ?? 'space-y-1.5')}>
       {items.map((i) => <Row key={i.key} item={i} value={i.value(stats)} />)}
     </div>
   )
@@ -146,19 +160,11 @@ export function CardSettings({ sample }: { sample?: CalendarDay }) {
   const [draft, setDraft] = useState<string[] | null>(null) // unsaved summary changes; null = none yet
   const [order, setOrder] = useState<string[] | null>(null) // the order while a row is being dragged
   const dragging = useRef<string | null>(null)
-  const ref = useRef<HTMLDivElement>(null)
   const close = () => {
     setOpen(false)
     setDraft(null)
     setCellDraft(null)
   }
-  useEscape(close)
-  useEffect(() => {
-    if (!open) return
-    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && close()
-    window.addEventListener('mousedown', away)
-    return () => window.removeEventListener('mousedown', away)
-  }, [open])
 
   const keys = order ?? draft ?? card.keys
   const { shown: rows, hidden } = card.build(keys)
@@ -211,10 +217,9 @@ export function CardSettings({ sample }: { sample?: CalendarDay }) {
   if (!can.admin(me.role)) return null
 
   return (
-    <div ref={ref} className="relative">
-      <Button icon={SlidersHorizontal} onClick={() => (open ? close() : setOpen(true))} aria-expanded={open}>Customize</Button>
-      {open && (
-        <div className="animate-rise absolute top-full right-0 z-30 mt-2 w-[360px] rounded-[22px] border border-line-strong bg-overlay p-4 shadow-2xl">
+    <Popover open={open} onClose={close} width={360} trigger={
+      <Button icon={SlidersHorizontal} compact onClick={() => (open ? close() : setOpen(true))} aria-expanded={open}>Customize</Button>
+    }>
           <div className="mb-1 flex items-center gap-2">
             <Segmented value={view} onChange={setView} options={[{ value: 'card', label: 'Day card' }, { value: 'hover', label: 'Hover summary' }]} />
             {!isDefault && (
@@ -223,7 +228,7 @@ export function CardSettings({ sample }: { sample?: CalendarDay }) {
               </Button>
             )}
           </div>
-          <div className="mb-3 px-1 text-[12px] text-faint">{view === 'card' ? 'The numbers on each day, for the whole team' : 'Shown when hovering a day, for the whole team'}</div>
+          <div className="mb-3 px-1 text-[12px] text-faint">{view === 'card' ? 'The numbers on each day, for the whole team' : 'Shown when hovering or tapping a day, for the whole team'}</div>
 
           {view === 'card' ? (
             <>
@@ -239,7 +244,7 @@ export function CardSettings({ sample }: { sample?: CalendarDay }) {
               </div>
 
               <div className="mt-3.5 mb-1.5 text-[12px] text-muted">Big number</div>
-              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto max-lg:max-h-none">
                 <Chip on={!look.main} onClick={() => setCellDraft({ ...look, main: null })}>None</Chip>
                 {cell.all.map((i) => (
                   <Chip key={i.key} item={i} on={look.main === i.key} onClick={() => setCellDraft({ ...look, main: i.key })} />
@@ -250,7 +255,7 @@ export function CardSettings({ sample }: { sample?: CalendarDay }) {
                 Small numbers
                 <span className="ml-auto text-[11.5px] text-faint">{face.small.length} of {SMALL_MAX} · shown when above 0</span>
               </div>
-              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto max-lg:max-h-none">
                 {cell.all.map((i) => {
                   const on = look.small.includes(i.key)
                   return <Chip key={i.key} item={i} on={on} disabled={!on && face.small.length >= SMALL_MAX} onClick={() => toggleSmall(i.key)} />
@@ -276,7 +281,7 @@ export function CardSettings({ sample }: { sample?: CalendarDay }) {
                   onDrop={(e) => e.preventDefault()}
                   onDragEnd={onDragEnd}
                   className={cx(
-                    'group flex h-8 cursor-grab items-center gap-1 rounded-lg pr-1 text-[13px] transition-colors hover:bg-ink/[0.05] active:cursor-grabbing',
+                    'group flex h-8 cursor-grab items-center gap-1 rounded-lg pr-1 text-[13px] max-lg:h-10 transition-colors hover:bg-ink/[0.05] active:cursor-grabbing',
                     order && dragging.current === i.key && 'bg-ink/[0.08] ring-1 ring-line-strong',
                   )}
                 >
@@ -288,10 +293,19 @@ export function CardSettings({ sample }: { sample?: CalendarDay }) {
                     <GripVertical size={13} />
                   </button>
                   <Row item={i} value={i.value(s)} />
+                  {/* Fingers scroll instead of dragging, so a phone moves rows up one step at a time. */}
+                  <button
+                    aria-label={`Move ${i.label} up`}
+                    disabled={index === 0}
+                    onClick={() => setDraft(move(i.key, index - 1))}
+                    className="ml-1.5 hidden size-9 shrink-0 items-center justify-center rounded-md text-muted disabled:opacity-30 touch:flex"
+                  >
+                    <ArrowUp size={14} />
+                  </button>
                   <button
                     aria-label={`Hide ${i.label}`}
                     onClick={() => setDraft(keys.filter((k) => k !== i.key))}
-                    className="ml-1.5 flex size-6 shrink-0 items-center justify-center rounded-md text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-ink/[0.08] hover:text-fg focus-visible:opacity-100"
+                    className="ml-1.5 flex size-6 shrink-0 items-center justify-center rounded-md text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-ink/[0.08] hover:text-fg focus-visible:opacity-100 touch:ml-0 touch:size-9 touch:opacity-100"
                   >
                     <EyeOff size={13} />
                   </button>
@@ -308,7 +322,7 @@ export function CardSettings({ sample }: { sample?: CalendarDay }) {
                   <button
                     key={i.key}
                     onClick={() => setDraft([...keys, i.key])}
-                    className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] text-muted transition-colors hover:border-line-strong hover:text-fg"
+                    className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] text-muted transition-colors hover:border-line-strong hover:text-fg max-lg:h-9 max-lg:px-3.5"
                   >
                     {i.tag ? <Swatch tone={i.tag.color} /> : <Plus size={11} />}
                     {i.group ? `${i.group} · ${i.label}` : i.label}
@@ -325,9 +339,7 @@ export function CardSettings({ sample }: { sample?: CalendarDay }) {
             <Button size="sm" variant="ghost" onClick={close}>{dirty ? 'Cancel' : 'Close'}</Button>
             <Button size="sm" variant="primary" busy={busy} onClick={saveNow} disabled={!dirty}>Save</Button>
           </div>
-        </div>
-      )}
-    </div>
+    </Popover>
   )
 }
 
@@ -339,7 +351,7 @@ function Chip({ item: i, on, disabled, onClick, children }: { item?: Item; on: b
       disabled={disabled}
       aria-pressed={on}
       className={cx(
-        'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors disabled:opacity-40',
+        'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors disabled:opacity-40 max-lg:h-9 max-lg:px-3.5',
         on ? 'border-line-strong bg-ink/[0.1] text-fg' : 'border-line text-muted enabled:hover:border-line-strong enabled:hover:text-fg',
       )}
     >

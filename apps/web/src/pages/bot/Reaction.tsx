@@ -43,23 +43,23 @@ export default function Reaction() {
           { value: 'activity', label: 'Activity' },
         ]} />
       }
-      actions={
+      filters={
         <>
-          <button title={reactor.online && reactor.host ? `Running on ${reactor.host}` : undefined} onClick={() => setGuide(reactor.online ? 'dashboard' : 'vps')} className="mr-1 flex h-9 items-center gap-2 rounded-full px-3 text-[13px] text-muted transition-colors hover:bg-ink/[0.05] hover:text-fg">
+          <button title={reactor.online && reactor.host ? `Running on ${reactor.host}` : undefined} onClick={() => setGuide(reactor.online ? 'dashboard' : 'vps')} className="mr-1 flex h-9 shrink-0 items-center gap-2 rounded-full px-3 text-[13px] text-muted transition-colors hover:bg-ink/[0.05] hover:text-fg">
             <Dot tone={reactor.loading ? 'gray' : reactor.online ? 'green' : 'red'} />
             {reactor.online ? 'Reactor online' : 'Reactor offline'}
           </button>
           <Button variant="ghost" icon={KeyRound} onClick={() => setKeysOpen(true)}>Telegram keys</Button>
           <Button variant="outline" icon={CircleAlert} aria-label="How to set it up" title="How to set it up" onClick={() => setGuide('dashboard')} />
-          {action}
         </>
       }
+      actions={action}
     >
       <NextStep reactorOnline={reactor.online || reactor.loading} keysReady={keys.ready || keys.loading} hasAccounts={list.length > 0 || accounts.isLoading}
         hasTargets={Boolean(targets.data?.length) || targets.isLoading}
         onGuide={() => setGuide('vps')} onKeys={() => setKeysOpen(true)} onAccount={addAccount} onTarget={() => { pick('targets'); setNewTarget(true) }} />
 
-      <div className="mb-6 grid grid-cols-3 gap-4">
+      <div className="mb-6 grid grid-cols-3 gap-4 max-lg:mb-4 max-lg:gap-2">
         <Stat label="Accounts online" value={<>{online}<span className="text-muted"> / {list.length}</span></>} />
         <Stat label="Reactions today" value={summary.data?.ok ?? 0} />
         <Stat label="Failed today" value={summary.data?.failed ?? 0} hint={summary.data?.failed ? <button className="underline hover:text-fg" onClick={() => pick('activity')}>See why</button> : undefined} />
@@ -120,20 +120,22 @@ function Accounts({ accounts, loading, today, onLogin, onAdd }: {
           return (
             <Row key={a.id} onClick={() => setOpenId(a.id)}>
               <Avatar name={accountName(a)} size={34} />
+              <div className="contents max-lg:block max-lg:min-w-0 max-lg:flex-1">
               <div className="min-w-0 flex-[1.2]">
                 <div className="truncate font-medium">{accountName(a)}</div>
                 <div className="truncate text-[12.5px] text-muted">{[a.username && `@${a.username}`, a.phone].filter(Boolean).join(' · ')}</div>
               </div>
-              <div className="flex min-w-0 flex-1 items-center gap-0.5 text-[17px]" title="Picks one at random">
+              <div className="flex min-w-0 flex-1 items-center gap-0.5 text-[17px] max-lg:hidden" title="Picks one at random">
                 {a.reactions.length ? a.reactions.slice(0, 8).map((r) => <span key={r}>{show(r)}</span>) : <span className="text-[12.5px] text-bad">No reactions picked</span>}
                 {a.reactions.length > 8 && <span className="ml-1 text-[12.5px] text-muted">+{a.reactions.length - 8}</span>}
               </div>
-              <div className="w-20 text-right text-[12.5px] text-muted tabular-nums" title={a.last_reaction_at ? `Last reaction ${ago(a.last_reaction_at)} ago` : undefined}>
+              <div className="w-20 text-right text-[12.5px] text-muted tabular-nums max-lg:hidden" title={a.last_reaction_at ? `Last reaction ${ago(a.last_reaction_at)} ago` : undefined}>
                 {today[a.id]?.ok ?? 0} today
               </div>
-              <div className="flex w-36 min-w-0 items-center gap-2 text-[12.5px]" title={a.status_detail ?? undefined}>
+              <div className="flex w-36 min-w-0 items-center gap-2 text-[12.5px] max-lg:w-auto" title={a.status_detail ?? undefined}>
                 <Dot tone={a.enabled || needsLogin ? s.tone : 'gray'} />
-                <span className="truncate text-muted">{!a.enabled && !needsLogin ? 'Paused' : a.status === 'error' && a.status_detail ? a.status_detail : s.text}</span>
+                <span className="truncate text-muted">{!a.enabled && !needsLogin ? 'Paused' : a.status === 'error' && a.status_detail ? a.status_detail : s.text}<span className="lg:hidden"> · {today[a.id]?.ok ?? 0} today</span></span>
+              </div>
               </div>
               <div className="flex w-[76px] justify-end">
                 {needsLogin
@@ -272,6 +274,7 @@ function Targets({ targets, accounts, loading, onAdd }: { targets?: ReactionTarg
             <span className="flex size-[34px] shrink-0 items-center justify-center rounded-full border border-line bg-ink/[0.05] text-muted">
               {t.chat ? <Megaphone size={16} strokeWidth={1.6} /> : <UsersRound size={16} strokeWidth={1.6} />}
             </span>
+            <div className="contents max-lg:block max-lg:min-w-0 max-lg:flex-1">
             <div className="min-w-0 flex-[1.4]">
               <div className="truncate font-medium">{targetLabel(t)}</div>
               <div className="truncate text-[12.5px] text-muted">
@@ -282,9 +285,10 @@ function Targets({ targets, accounts, loading, onAdd }: { targets?: ReactionTarg
               {t.accounts.length ? `${t.accounts.length} account${t.accounts.length > 1 ? 's' : ''}` : `All accounts`}
               {' · '}{t.delay_min}–{t.delay_max}s{t.chance < 100 ? ` · ${t.chance}%` : ''}
             </div>
-            <div className="flex w-40 min-w-0 items-center gap-2 text-[12.5px]" title={t.status_detail ?? undefined}>
+            <div className="flex w-40 min-w-0 items-center gap-2 text-[12.5px] max-lg:w-auto" title={t.status_detail ?? undefined}>
               <Dot tone={t.enabled ? TARGET_TONE[t.status] : 'gray'} />
               <span className="truncate text-muted">{!t.enabled ? 'Paused' : t.status === 'ready' ? 'Ready' : t.status_detail || (t.status === 'checking' ? 'Checking…' : 'Problem')}</span>
+            </div>
             </div>
             <Toggle on={t.enabled} onChange={(enabled) => write(sb.from('reaction_targets').update({ enabled }).eq('id', t.id), 'reaction_targets')} />
           </Row>
